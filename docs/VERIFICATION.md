@@ -6,7 +6,7 @@
 
 ## Reference Frames
 
-動画から抽出済みの参照フレームが `docs/reference-frames/` にある。
+比較に必要な参照フレームは、動画から抽出して `docs/reference-frames/` に保存する。新規チェックアウトでは以下のコマンドで生成する。
 
 | File | Timestamp | Phase |
 |------|-----------|-------|
@@ -24,12 +24,14 @@
 | `ref_09.0s.jpg` | 9.0s | ほぼ暗転 |
 | `ref_09.5s.jpg` | 9.5s | 完全暗転 |
 
-### 追加フレーム抽出コマンド
+### 参照フレームの抽出
 
-任意のタイムスタンプで参照フレームを取得する場合:
+リポジトリのルートで実行する。ほかのフレームを取得するには、表のファイル名に合わせて `seconds` を変更する。
 
 ```bash
-ffmpeg -ss <seconds> -i "docs/assets/PS2 Startup Screen.mp4" -frames:v 1 -q:v 2 docs/reference-frames/ref_<seconds>s.jpg
+mkdir -p docs/reference-frames
+seconds=07.5
+ffmpeg -ss "$seconds" -i "docs/assets/PS2 Startup Screen.mp4" -frames:v 1 -q:v 2 "docs/reference-frames/ref_${seconds}s.jpg"
 ```
 
 ## Frame-by-Frame Analysis
