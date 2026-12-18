@@ -4,7 +4,7 @@
 
 - After pulling changes, run `bun install --frozen-lockfile`. CI uses Bun with the committed lockfile, and the Vite+ installer does not handle this project's Bun package manager.
 - Run `bun run dev` for the vinext development server on port 8787 and `bun run build` for a production build. These scripts select vinext as the entry point.
-- Run `vp check` and `vp test` before handing off changes. To match the separate CI checks, run `bun run fmt`, `bun run lint`, `bun run typecheck`, and `bunx vp test`.
+- Run `bun run check` and `bunx --no-install vp test` before handing off changes. CI runs formatting, linting, and type checking separately through `bun run fmt`, `bun run lint`, and `bun run typecheck`.
 - Use the Vite+ wrappers for formatting, linting, tests, and one-off tool binaries (`vp dlx`). Import test APIs from `vite-plus/test` and avoid installing the bundled tools separately. Fix lint violations in the implementation and leave lint rules enabled.
 
 ## Project decisions
