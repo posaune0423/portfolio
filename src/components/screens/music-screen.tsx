@@ -1,6 +1,6 @@
 "use client";
 
-import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { MediaControlIcon } from "@/components/shared/media-icons";
@@ -144,13 +144,13 @@ export function MusicScreen({
   const playerDockRef = useRef<HTMLDivElement | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const spinStartTimeRef = useRef(0);
-  const playerSpinOffsetRef = useRef(0);
+  const [playerSpinOffset, setPlayerSpinOffset] = useState(0);
   const viewModeRef = useRef(viewMode);
-  viewModeRef.current = viewMode;
+  if (!active && enteredCount !== 0) setEnteredCount(0);
 
-  useEffect(() => {
-    if (!active) setEnteredCount(0);
-  }, [active]);
+  useLayoutEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
 
   const currentTrack = MUSIC_TRACKS[viewMode === "grid" ? cursorIndex : activeTrackIndex] ?? MUSIC_TRACKS[0];
   const activeTrack = MUSIC_TRACKS[activeTrackIndex] ?? MUSIC_TRACKS[0];
@@ -266,7 +266,7 @@ export function MusicScreen({
 
   const completeTransition = useCallback(() => {
     clearTransitionTimer();
-    playerSpinOffsetRef.current = performance.now() - spinStartTimeRef.current;
+    setPlayerSpinOffset(performance.now() - spinStartTimeRef.current);
     setTransitionCube(null);
     setMusicState({ viewMode: "player" });
   }, [clearTransitionTimer, setMusicState]);
@@ -632,7 +632,7 @@ export function MusicScreen({
                   isCursor={false}
                   isSpinning
                   number={activeTrack.number}
-                  spinOffset={playerSpinOffsetRef.current}
+                  spinOffset={playerSpinOffset}
                 />
               ) : (
                 <div

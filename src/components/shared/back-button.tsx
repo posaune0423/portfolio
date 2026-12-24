@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useHaptic } from "use-haptic";
 import { usePathname } from "vinext/shims/navigation";
 
+import { useHydrated } from "@/components/shared/use-hydrated";
 import { useNavigationSound } from "@/components/shared/use-navigation-sound";
 import { useViewport } from "@/components/shared/use-viewport";
 import { useLanguage } from "@/lib/language-context";
@@ -26,8 +27,9 @@ export default function BackButton() {
   const { isMobile } = useViewport();
   const { locale } = useLanguage();
   const { triggerHaptic } = useHaptic();
-  const [mounted, setMounted] = useState(false);
-  const [isHidden, setIsHidden] = useState(true);
+  const mounted = useHydrated();
+  const [revealedPath, setRevealedPath] = useState<string | null>(null);
+  const isHidden = revealedPath !== pathname;
 
   const isJa = locale === "ja";
   const enterIcon = isJa ? "/buttons/circle.png" : "/buttons/x.png";
@@ -35,16 +37,12 @@ export default function BackButton() {
   const backHref = BACK_ROUTES[pathname];
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
     if (!mounted) return;
 
     function hideButton(e: Event) {
       queueMicrotask(() => {
         if (e instanceof CustomEvent && e.defaultPrevented) return;
-        setIsHidden(true);
+        setRevealedPath(null);
       });
     }
 
@@ -54,8 +52,7 @@ export default function BackButton() {
 
   useEffect(() => {
     if (!mounted || !backHref) return;
-    setIsHidden(true);
-    const revealTimeout = window.setTimeout(() => setIsHidden(false), BUTTON_REVEAL_MS);
+    const revealTimeout = window.setTimeout(() => setRevealedPath(pathname), BUTTON_REVEAL_MS);
     return () => window.clearTimeout(revealTimeout);
   }, [mounted, backHref, pathname]);
 

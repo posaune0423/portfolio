@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "vite-plus/test";
 
 const appShellSource = readFileSync(new URL("../../src/components/shared/app-shell.tsx", import.meta.url), "utf8");
+const useHydratedSource = readFileSync(new URL("../../src/components/shared/use-hydrated.ts", import.meta.url), "utf8");
 const appScreenSource = readFileSync(new URL("../../src/lib/app-screen.ts", import.meta.url), "utf8");
 const browserMenuSource = readFileSync(new URL("../../src/components/BrowserMenu.tsx", import.meta.url), "utf8");
 const browserScreenSource = readFileSync(
@@ -31,8 +32,8 @@ test("app shell centralizes screen path mapping, shell clusters, and warmup asse
 });
 
 test("app shell owns navigation transitions, startup warmup, and waits for hydration before choosing a screen", () => {
-  assert.match(appShellSource, /const \[hasMounted, setHasMounted\] = useState\(false\);/);
-  assert.match(appShellSource, /useEffect\(\(\) => \{\s*setHasMounted\(true\);\s*\}, \[\]\);/s);
+  assert.match(appShellSource, /const hasMounted = useHydrated\(\);/);
+  assert.match(useHydratedSource, /useSyncExternalStore\(\s*subscribe,\s*\(\) => true,\s*\(\) => false,\s*\)/);
   assert.match(
     appShellSource,
     /const currentScreen = useMemo\(\(\) => \(hasMounted \? getScreenFromPath\(pathname\) : null\), \[hasMounted, pathname\]\);/,
