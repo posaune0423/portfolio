@@ -53,7 +53,10 @@ export default function BackButton() {
   useEffect(() => {
     if (!mounted || !backHref) return;
     const revealTimeout = window.setTimeout(() => setRevealedPath(pathname), BUTTON_REVEAL_MS);
-    return () => window.clearTimeout(revealTimeout);
+    return () => {
+      window.clearTimeout(revealTimeout);
+      setRevealedPath(null);
+    };
   }, [mounted, backHref, pathname]);
 
   const handleBack = useCallback(() => {
