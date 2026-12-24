@@ -78,11 +78,11 @@ export default function Scene() {
   });
 
   useEffect(() => {
-    soundRef.current = (sound as Howl | null) ?? null;
+    soundRef.current = sound ?? null;
   }, [sound]);
 
   useEffect(() => {
-    const howl = sound as Howl | null;
+    const howl = sound;
     return () => {
       howl?.stop();
     };
@@ -103,7 +103,7 @@ export default function Scene() {
       hasSyncedPosition: soundPositionSyncedRef.current,
       hasRequestedPlayback: soundPlaybackRequestedRef.current,
       play,
-      sound: sound as Howl | null,
+      sound,
       soundEnabled: getSoundEnabled(),
     });
     soundStartedRef.current = nextState.hasStarted;

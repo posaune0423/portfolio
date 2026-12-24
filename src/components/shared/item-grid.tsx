@@ -2,7 +2,7 @@
 
 import { Clone, useGLTF } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import React, { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
 import GlowCursor from "@/components/shared/glow-cursor";
@@ -106,6 +106,13 @@ function lerpValue(a: number, b: number, t: number) {
   return a + (b - a) * t;
 }
 
+function applyFallbackHighlight(fallbackMaterial: THREE.MeshStandardMaterial, isActive: boolean) {
+  fallbackMaterial.color.set(isActive ? "#8BE8FF" : "#46506A");
+  fallbackMaterial.emissive.set(isActive ? "#63D8FF" : "#0E1220");
+  fallbackMaterial.emissiveIntensity = isActive ? 0.32 : 0.04;
+  fallbackMaterial.needsUpdate = true;
+}
+
 const onPointerOver = () => {
   document.body.style.cursor = "pointer";
 };
@@ -201,10 +208,7 @@ const GridItemModel = memo(function GridItemModel({
   );
 
   useEffect(() => {
-    fallbackMaterial.color.set(isActive ? "#8BE8FF" : "#46506A");
-    fallbackMaterial.emissive.set(isActive ? "#63D8FF" : "#0E1220");
-    fallbackMaterial.emissiveIntensity = isActive ? 0.32 : 0.04;
-    fallbackMaterial.needsUpdate = true;
+    applyFallbackHighlight(fallbackMaterial, isActive);
   }, [isActive, fallbackMaterial]);
 
   useEffect(() => {
@@ -570,7 +574,19 @@ export default function ItemGrid({ items, screenId, title, active = true }: Item
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [selectionPhase, setSelectionPhase] = useState<SelectionPhase>("idle");
   const phaseRef = useRef<SelectionPhase>("idle");
-  phaseRef.current = selectionPhase;
+  const [wasActive, setWasActive] = useState(active);
+
+  const deactivated = wasActive && !active;
+  const selectionMissing = selectedIndex !== null && !items[selectedIndex];
+  if (wasActive !== active) setWasActive(active);
+  if (deactivated || selectionMissing) {
+    setSelectedIndex(null);
+    setSelectionPhase("idle");
+  }
+
+  useLayoutEffect(() => {
+    phaseRef.current = selectionPhase;
+  }, [selectionPhase]);
 
   const camPos = useMemo((): [number, number, number] => {
     const zBase = items.length > 3 ? 6 : 4.5;
@@ -653,19 +669,10 @@ export default function ItemGrid({ items, screenId, title, active = true }: Item
 
   useEffect(() => {
     if (active) return;
-    setSelectedIndex(null);
-    setSelectionPhase("idle");
     onPointerOut();
   }, [active]);
 
   const selectedItem = selectedIndex === null ? null : (items[selectedIndex] ?? null);
-
-  useEffect(() => {
-    if (selectedIndex === null) return;
-    if (items[selectedIndex]) return;
-    setSelectedIndex(null);
-    setSelectionPhase("idle");
-  }, [items, selectedIndex]);
 
   const menuNavigationEnabled = active && selectionPhase === "idle";
 

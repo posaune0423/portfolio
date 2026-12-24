@@ -365,11 +365,12 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
     const host = playerHostRef.current;
     if (!host) return;
 
-    let disposed = false;
+    const abortController = new AbortController();
+    const { signal } = abortController;
 
     loadYoutubeIframeApi()
       .then((YT) => {
-        if (disposed || !playerHostRef.current) return;
+        if (signal.aborted || !playerHostRef.current) return;
 
         playerRef.current = new YT.Player(playerHostRef.current, {
           events: {
@@ -451,7 +452,7 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
       });
 
     return () => {
-      disposed = true;
+      abortController.abort();
       isReadyRef.current = false;
       playerRef.current?.destroy();
       playerRef.current = null;

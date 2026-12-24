@@ -14,6 +14,10 @@ import { startAmbientAudio } from "@/lib/ambient-audio";
 import { navigate } from "@/lib/navigate";
 import { createRingFogMaterial } from "@/shaders/ringFog";
 
+function setFogTime(materials: THREE.ShaderMaterial[], time: number) {
+  for (const material of materials) material.uniforms.uTime.value = time;
+}
+
 function BackgroundHaze({ active }: { active: boolean }) {
   const planeGeometry = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
   const mats = useMemo(
@@ -64,10 +68,7 @@ function BackgroundHaze({ active }: { active: boolean }) {
 
   useFrame(({ clock }) => {
     if (!active) return;
-    const t = clock.getElapsedTime();
-    mats.forEach((mat) => {
-      mat.uniforms.uTime.value = t;
-    });
+    setFogTime(mats, clock.getElapsedTime());
   });
 
   return (
@@ -105,12 +106,10 @@ export function SystemScreen({
 }) {
   const { playBack } = useNavigationSound();
   const [rendering, setRendering] = useState(active);
+  if (active && !rendering) setRendering(true);
 
   useEffect(() => {
-    if (active) {
-      setRendering(true);
-      return;
-    }
+    if (active) return;
     const timer = setTimeout(() => setRendering(false), LAYER_TRANSITION_MS + 50);
     return () => clearTimeout(timer);
   }, [active]);

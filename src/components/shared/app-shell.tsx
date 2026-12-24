@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "vinext/shims/navigation";
 import { StartupScreen } from "@/components/screens/startup-screen";
 import MemoryShell from "@/components/shared/memory-shell";
 import MenuShell from "@/components/shared/menu-shell";
+import { useHydrated } from "@/components/shared/use-hydrated";
 import { getScreenCluster, getScreenFromPath, WARMUP_ASSET_PATHS } from "@/lib/app-screen";
 import { useAppStore } from "@/lib/app-store";
 
@@ -77,7 +78,7 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, { hasError: 
 export default function AppShell() {
   const pathname = usePathname();
   const router = useRouter();
-  const [hasMounted, setHasMounted] = useState(false);
+  const hasMounted = useHydrated();
   const [overlayVisible, setOverlayVisible] = useState(false);
   const currentScreen = useMemo(() => (hasMounted ? getScreenFromPath(pathname) : null), [hasMounted, pathname]);
   const currentCluster = useMemo(() => (currentScreen ? getScreenCluster(currentScreen) : null), [currentScreen]);
@@ -100,10 +101,6 @@ export default function AppShell() {
   useEffect(() => {
     hydrateSettings();
   }, [hydrateSettings]);
-
-  useEffect(() => {
-    setHasMounted(true);
-  }, []);
 
   useEffect(() => {
     if (!hasMounted) return;
@@ -175,32 +172,33 @@ export default function AppShell() {
     if (warmupStartedRef.current) return;
 
     warmupStartedRef.current = true;
-    let cancelled = false;
+    const abortController = new AbortController();
+    const { signal } = abortController;
 
     startWarmup(WARMUP_ASSET_PATHS.length);
 
     void (async () => {
       for (const path of WARMUP_ASSET_PATHS) {
-        if (cancelled) return;
+        if (signal.aborted) return;
 
         markAssetLoading(path);
         try {
           await warmAsset(path);
-          if (cancelled) return;
+          if (signal.aborted) return;
           markAssetReady(path);
         } catch {
-          if (cancelled) return;
+          if (signal.aborted) return;
           markAssetError(path);
         }
       }
 
-      if (!cancelled) {
+      if (!signal.aborted) {
         finishWarmup();
       }
     })();
 
     return () => {
-      cancelled = true;
+      abortController.abort();
     };
   }, [finishWarmup, markAssetError, markAssetLoading, markAssetReady, startWarmup]);
 
