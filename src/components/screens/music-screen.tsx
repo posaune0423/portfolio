@@ -122,7 +122,9 @@ export function MusicScreen({
   // Keep the last row above Enter/Back even on short landscape screens.
   const gridBottom = height - (compact ? 56 : 72);
   const gridTop = Math.max(compact ? 80 : 116, Math.min(height * (compact ? 0.28 : 0.22), gridBottom - gridHeight));
-  const gridScale = Math.min(1, (width * 0.92) / gridWidth, Math.max(1, gridBottom - gridTop) / gridHeight);
+  // Perspective widens the front row, especially in the four-row compact grid.
+  const availableWidth = width * (compact ? 0.88 : 0.92);
+  const gridScale = Math.min(1, availableWidth / gridWidth, Math.max(1, gridBottom - gridTop) / gridHeight);
   const playerCubeSize = compact ? PLAYER_CUBE_SIZE.mobile : PLAYER_CUBE_SIZE.desktop;
   const cursorIndex = useAppStore((state) => state.screenState.music.cursorIndex);
   const viewMode = useAppStore((state) => state.screenState.music.viewMode);
@@ -691,7 +693,13 @@ export function MusicScreen({
               {formatElapsedTime(currentSeconds)}
             </div>
 
-            <div style={{ alignItems: "center", display: "flex", gap: compact ? "8px" : "12px" }}>
+            <div
+              style={{
+                alignItems: "center",
+                display: "flex",
+                gap: width < 360 ? "2px" : compact ? "8px" : "12px",
+              }}
+            >
               <TransportButton aria-label="Previous track" isCursor={transportIndex === 0} onClick={prevTrack}>
                 <MediaControlIcon active={transportIndex === 0} name="previous" size={compact ? 22 : 28} />
               </TransportButton>
