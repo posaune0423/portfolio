@@ -7,11 +7,12 @@ import { MediaControlIcon } from "@/components/shared/media-icons";
 import { SHOW_THREE_SCENE_HELPER, ThreeSceneHelperPanel } from "@/components/shared/three-scene-helper-panel";
 import { useNavigationSound } from "@/components/shared/use-navigation-sound";
 import { useViewport } from "@/components/shared/use-viewport";
-import { MUSIC_TRACKS } from "@/constants/music";
+import { MUSIC_TRACKS, PLAYER_TRACKS } from "@/constants/music";
 import type { MusicTrack } from "@/constants/music";
 import { useYoutubeMusicPlayer } from "@/hooks/use-youtube-music-player";
 import { stopAmbientAudio } from "@/lib/ambient-audio";
 import { useAppStore } from "@/lib/app-store";
+import { useLanguage } from "@/lib/language-context";
 import { formatElapsedTime, HIDDEN_YOUTUBE_PLAYER_DIMENSION } from "@/lib/youtube";
 
 const GRID_COLUMNS = { desktop: 5, mobile: 4 } as const;
@@ -111,6 +112,7 @@ export function MusicScreen({
   transparentBackground?: boolean;
 }) {
   const { playEnter, playSelect } = useNavigationSound();
+  const { locale, t } = useLanguage();
   const { isMobile, isPortrait } = useViewport();
   const compact = isMobile || isPortrait;
   const columnCount = compact ? GRID_COLUMNS.mobile : GRID_COLUMNS.desktop;
@@ -139,8 +141,8 @@ export function MusicScreen({
     seekBy,
     selectTrack,
     stop,
-  } = useYoutubeMusicPlayer(MUSIC_TRACKS);
-  const trackButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  } = useYoutubeMusicPlayer(PLAYER_TRACKS);
+  const trackButtonRefs = useRef<Array<HTMLButtonElement | HTMLAnchorElement | null>>([]);
   const playerDockRef = useRef<HTMLDivElement | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const spinStartTimeRef = useRef(0);
@@ -152,8 +154,10 @@ export function MusicScreen({
     viewModeRef.current = viewMode;
   }, [viewMode]);
 
-  const currentTrack = MUSIC_TRACKS[viewMode === "grid" ? cursorIndex : activeTrackIndex] ?? MUSIC_TRACKS[0];
-  const activeTrack = MUSIC_TRACKS[activeTrackIndex] ?? MUSIC_TRACKS[0];
+  const activeTrack = PLAYER_TRACKS[activeTrackIndex] ?? PLAYER_TRACKS[0];
+  const currentTrack = viewMode === "grid" ? (MUSIC_TRACKS[cursorIndex] ?? activeTrack) : activeTrack;
+  const linkedTrack =
+    "href" in currentTrack ? (locale === "en" && currentTrack.english ? currentTrack.english : currentTrack) : null;
   const liveRegionMessage = useMemo(
     () =>
       createLiveRegionMessage({
@@ -189,10 +193,10 @@ export function MusicScreen({
     stop();
 
     const source = playerDockRef.current;
-    const targetIndex = activeTrackIndex;
-    const track = MUSIC_TRACKS[targetIndex];
+    const track = activeTrack;
+    const targetIndex = MUSIC_TRACKS.indexOf(track);
 
-    if (!source || !track) {
+    if (!source || targetIndex < 0) {
       setMusicState({ transportIndex: 4, viewMode: "grid" });
       return;
     }
@@ -238,14 +242,7 @@ export function MusicScreen({
         setMusicState({ transportIndex: 4, viewMode: "grid" });
       }, PLAYER_TRANSITION_MS + 60);
     });
-  }, [
-    activeTrackIndex,
-    clearTransitionTimer,
-    gridCamera.perspective,
-    gridCamera.perspectiveOrigin,
-    setMusicState,
-    stop,
-  ]);
+  }, [activeTrack, clearTransitionTimer, gridCamera.perspective, gridCamera.perspectiveOrigin, setMusicState, stop]);
 
   useEffect(() => {
     function interceptBack(e: Event) {
@@ -272,12 +269,9 @@ export function MusicScreen({
   }, [clearTransitionTimer, setMusicState]);
 
   const handleActivateTrack = useCallback(
-    (index: number) => {
-      const selectedTrack = MUSIC_TRACKS[index];
-      if (!selectedTrack) return;
-
+    (selectedTrack: MusicTrack, index: number) => {
       playEnter();
-      selectTrack(index, true);
+      selectTrack(PLAYER_TRACKS.indexOf(selectedTrack), true);
       setMusicState({ cursorIndex: index });
 
       const source = trackButtonRefs.current[index];
@@ -358,7 +352,7 @@ export function MusicScreen({
             break;
           case "Enter":
             event.preventDefault();
-            handleActivateTrack(cursorIndex);
+            trackButtonRefs.current[cursorIndex]?.click();
             break;
         }
         return;
@@ -411,13 +405,11 @@ export function MusicScreen({
     columnCount,
     cursorIndex,
     errorMessage,
-    handleActivateTrack,
     moveCursor,
     nextTrack,
     pause,
     play,
     playSelect,
-    playerState,
     prevTrack,
     retry,
     seekBy,
@@ -506,11 +498,12 @@ export function MusicScreen({
 
       <div style={{ inset: 0, position: "absolute" }}>
         <div
+          inert={viewMode !== "grid"}
           style={{
             left: "50%",
             maxWidth: compact ? "min(92vw, 440px)" : "min(76vw, 980px)",
             opacity: viewMode === "grid" || viewMode === "returning" ? 1 : 0,
-            paddingTop: compact ? "28vh" : "22vh",
+            paddingTop: compact ? "clamp(80px, 100dvh - 540px, 28vh)" : "clamp(116px, 100dvh - 600px, 22vh)",
             pointerEvents: viewMode === "grid" ? "auto" : "none",
             position: "absolute",
             top: 0,
@@ -550,6 +543,47 @@ export function MusicScreen({
                 }}
               >
                 {MUSIC_TRACKS.map((track, index) => {
+                  const controls = {
+                    ref: (node: HTMLButtonElement | HTMLAnchorElement | null) => {
+                      trackButtonRefs.current[index] = node;
+                    },
+                    onFocus: () => setMusicState({ cursorIndex: index }),
+                    onPointerMove: (event: React.PointerEvent) => {
+                      if (event.pointerType === "mouse" && cursorIndex !== index) setMusicState({ cursorIndex: index });
+                    },
+                  };
+                  const cube = (
+                    <TrackCube
+                      boxSize={gridLayout.boxSize}
+                      color={track.accentColor}
+                      entered={index < enteredCount}
+                      external={"href" in track}
+                      isCursor={index === cursorIndex}
+                      isSpinning={false}
+                      number={track.number}
+                    />
+                  );
+                  if ("href" in track) {
+                    const info = locale === "en" && track.english ? track.english : track;
+                    const label = `Track ${track.number} · ${info.title} · ${info.artist} · ${t("music.openYoutube")}`;
+                    return (
+                      <a
+                        key={track.id}
+                        {...controls}
+                        href={track.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                          playEnter();
+                          setMusicState({ cursorIndex: index });
+                        }}
+                        aria-label={label}
+                        style={{ transformStyle: "preserve-3d" }}
+                      >
+                        {cube}
+                      </a>
+                    );
+                  }
                   const isTravelTarget = transitionCube?.track.id === track.id;
                   const returningSettled =
                     isTravelTarget && transitionCube?.returning === true && transitionCube?.settled;
@@ -558,11 +592,9 @@ export function MusicScreen({
                   return (
                     <button
                       key={track.id}
-                      ref={(node) => {
-                        trackButtonRefs.current[index] = node;
-                      }}
+                      {...controls}
                       type="button"
-                      onClick={() => handleActivateTrack(index)}
+                      onClick={() => handleActivateTrack(track, index)}
                       style={{
                         alignItems: "center",
                         background: "none",
@@ -576,23 +608,35 @@ export function MusicScreen({
                         transition: returningSettled ? `opacity 0s linear ${RETURN_CROSSFADE_DELAY_MS}ms` : undefined,
                       }}
                     >
-                      <TrackCube
-                        boxSize={gridLayout.boxSize}
-                        color={track.accentColor}
-                        entered={index < enteredCount}
-                        isCursor={index === cursorIndex}
-                        isSpinning={false}
-                        number={track.number}
-                      />
+                      {cube}
                     </button>
                   );
                 })}
               </div>
             </div>
           </div>
+
+          {linkedTrack ? (
+            <div
+              aria-live="polite"
+              style={{
+                color: "#F1F5FA",
+                fontSize: compact ? 16 : 22,
+                fontWeight: 700,
+                lineHeight: 1.45,
+                marginTop: compact ? 12 : 24,
+                textAlign: "center",
+              }}
+            >
+              <div style={{ fontSize: compact ? 19 : 28 }}>{linkedTrack.title}</div>
+              <div>{linkedTrack.artist}</div>
+              <div style={{ color: "#75D9EB" }}>{t("music.openYoutube")} ↗</div>
+            </div>
+          ) : null}
         </div>
 
         <div
+          inert={viewMode !== "player"}
           style={{
             alignItems: "center",
             display: "flex",
@@ -897,6 +941,7 @@ const TrackCube = React.memo(function TrackCube({
   boxSize,
   color,
   entered = true,
+  external = false,
   isCursor,
   isSpinning,
   number,
@@ -905,6 +950,7 @@ const TrackCube = React.memo(function TrackCube({
   boxSize: number;
   color: string;
   entered?: boolean;
+  external?: boolean;
   isCursor: boolean;
   isSpinning: boolean;
   number: number;
@@ -972,6 +1018,11 @@ const TrackCube = React.memo(function TrackCube({
             >
               {number}
             </span>
+            {external ? (
+              <span aria-hidden="true" style={{ position: "absolute", top: 0, right: 4, fontSize: boxSize * 0.24 }}>
+                ↗
+              </span>
+            ) : null}
           </CubeFace>
           {/* back */}
           <CubeFace

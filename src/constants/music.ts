@@ -9,6 +9,11 @@ export interface MusicTrack {
   accentColor: string;
 }
 
+interface LinkedTrack extends Omit<MusicTrack, "youtubeUrl"> {
+  href: string;
+  english?: { title: string; artist: string };
+}
+
 const TRACK_COLORS = [
   "#52C83E",
   "#4CC64E",
@@ -20,9 +25,13 @@ const TRACK_COLORS = [
   "#385FC2",
   "#5A46C4",
   "#7C4FC6",
+  "#C84443",
+  "#E28B36",
+  "#DDB82D",
+  "#B4C734",
 ] as const;
 
-export const MUSIC_TRACKS: MusicTrack[] = [
+export const MUSIC_TRACKS: (MusicTrack | LinkedTrack)[] = [
   {
     accentColor: TRACK_COLORS[0],
     artist: "久石譲",
@@ -33,11 +42,12 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   },
   {
     accentColor: TRACK_COLORS[1],
-    artist: "ミッッシャ・マイスキー",
+    artist: "ミッシャ・マイスキー",
+    english: { title: "Bach: Cello Suite No. 1 in G Major, I. Prelude", artist: "Mischa Maisky" },
+    href: "https://www.youtube.com/watch?v=tNUn4TyvdY0",
     id: "track-2",
     number: 2,
-    title: "無伴奏チェロ組曲",
-    youtubeUrl: "https://www.youtube.com/watch?v=mGQLXRTl3Z0",
+    title: "バッハ 無伴奏チェロ組曲第1番 ト長調 前奏曲",
   },
   {
     accentColor: TRACK_COLORS[2],
@@ -103,4 +113,40 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     title: "ロビンソン",
     youtubeUrl: "https://www.youtube.com/watch?v=51CH3dPaWXc",
   },
+  {
+    accentColor: TRACK_COLORS[10],
+    artist: "Joe Hisaishi",
+    href: "https://www.youtube.com/watch?v=iKMHCmDdJ2U",
+    id: "track-11",
+    number: 11,
+    title: "il porco rosso",
+  },
+  {
+    accentColor: TRACK_COLORS[11],
+    artist: "Fujii Kaze",
+    href: "https://www.youtube.com/watch?v=YbHmWUBS8N0",
+    id: "track-12",
+    number: 12,
+    title: "エイリアンズ（キリンジ）ピアノ",
+  },
+  {
+    accentColor: TRACK_COLORS[12],
+    artist: "かてぃん",
+    english: { title: "To Zanarkand", artist: "Cateen" },
+    href: "https://www.youtube.com/watch?v=NduWMqDuRmU",
+    id: "track-13",
+    number: 13,
+    title: "ザナルカンドにて",
+  },
+  {
+    accentColor: TRACK_COLORS[13],
+    artist: "mitsume",
+    href: "https://www.youtube.com/watch?v=KkPMS3XhDqE",
+    id: "track-14",
+    number: 14,
+    title: "スペア",
+  },
 ];
+
+// Keep direct links out of the player's previous, next and autoplay queue.
+export const PLAYER_TRACKS = MUSIC_TRACKS.filter((track) => "youtubeUrl" in track);
