@@ -31,15 +31,24 @@ test("the grid preserves the original positions and continues the track numberin
   );
 });
 
-test("missing recordings keep the requested performance references out of playback", () => {
+test("every track in the Audio CD has an in-site YouTube playback source", () => {
   assert.deepEqual(
-    MUSIC_TRACKS.filter((track) => track.youtubeUrl === null).map((track) => [track.number, track.referenceVideoId]),
+    MUSIC_TRACKS.map((track) => parseYoutubeTrackSource(track.youtubeUrl).videoId),
     [
-      [2, "tNUn4TyvdY0"],
-      [11, "iKMHCmDdJ2U"],
-      [12, "YbHmWUBS8N0"],
-      [13, "NduWMqDuRmU"],
-      [14, "KkPMS3XhDqE"],
+      "TK1Ij_-mank",
+      "tNUn4TyvdY0",
+      "QYVHvaFI6LM",
+      "758vUmu7F-Y",
+      "O_Om4naEK-Y",
+      "OHtIKIs2u-I",
+      "cKQc-cbAvdQ",
+      "x07HqlAufR4",
+      "iH_YJde1yps",
+      "51CH3dPaWXc",
+      "iKMHCmDdJ2U",
+      "YbHmWUBS8N0",
+      "NduWMqDuRmU",
+      "KkPMS3XhDqE",
     ],
   );
 });
@@ -50,20 +59,19 @@ test("music constants keep artist metadata free of markdown artifacts", () => {
 });
 
 test("youtube parser extracts the video id and requested start times from authored track URLs", () => {
-  const playable = MUSIC_TRACKS.filter((track) => track.youtubeUrl !== null);
-  assert.deepEqual(parseYoutubeTrackSource(playable[0].youtubeUrl), {
+  assert.deepEqual(parseYoutubeTrackSource(MUSIC_TRACKS[0].youtubeUrl), {
     startSeconds: 0,
     videoId: "TK1Ij_-mank",
   });
-  assert.deepEqual(parseYoutubeTrackSource(playable[3].youtubeUrl), {
+  assert.deepEqual(parseYoutubeTrackSource(MUSIC_TRACKS[4].youtubeUrl), {
     startSeconds: 0,
     videoId: "O_Om4naEK-Y",
   });
-  assert.deepEqual(parseYoutubeTrackSource(playable[4].youtubeUrl), {
+  assert.deepEqual(parseYoutubeTrackSource(MUSIC_TRACKS[5].youtubeUrl), {
     startSeconds: 0,
     videoId: "OHtIKIs2u-I",
   });
-  assert.deepEqual(parseYoutubeTrackSource(playable[6].youtubeUrl), {
+  assert.deepEqual(parseYoutubeTrackSource(MUSIC_TRACKS[7].youtubeUrl), {
     startSeconds: 0,
     videoId: "x07HqlAufR4",
   });

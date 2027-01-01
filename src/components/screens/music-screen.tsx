@@ -12,7 +12,6 @@ import type { MusicTrack } from "@/constants/music";
 import { useYoutubeMusicPlayer } from "@/hooks/use-youtube-music-player";
 import { stopAmbientAudio } from "@/lib/ambient-audio";
 import { useAppStore } from "@/lib/app-store";
-import { useLanguage } from "@/lib/language-context";
 import { formatElapsedTime, HIDDEN_YOUTUBE_PLAYER_DIMENSION } from "@/lib/youtube";
 
 const GRID_COLUMNS = { desktop: 5, mobile: 4 } as const;
@@ -112,7 +111,6 @@ export function MusicScreen({
   transparentBackground?: boolean;
 }) {
   const { playEnter, playSelect } = useNavigationSound();
-  const { locale, t } = useLanguage();
   const { height, width, isMobile, isPortrait } = useViewport();
   const compact = isMobile || isPortrait;
   const columnCount = compact ? GRID_COLUMNS.mobile : GRID_COLUMNS.desktop;
@@ -163,10 +161,6 @@ export function MusicScreen({
 
   const activeTrack = MUSIC_TRACKS[activeTrackIndex] ?? MUSIC_TRACKS[0];
   const currentTrack = viewMode === "grid" ? (MUSIC_TRACKS[cursorIndex] ?? activeTrack) : activeTrack;
-  const hasAudio = activeTrack.youtubeUrl !== null;
-  const info = locale === "en" && activeTrack.english ? activeTrack.english : activeTrack;
-  const defaultDirection = activeTrackIndex === MUSIC_TRACKS.length - 1 ? 0 : 3;
-  const selectedControl = hasAudio || transportIndex === 0 || transportIndex === 3 ? transportIndex : defaultDirection;
   const liveRegionMessage = useMemo(
     () =>
       createLiveRegionMessage({
@@ -377,20 +371,23 @@ export function MusicScreen({
         pause,
         stop,
       ];
-      const lastControl = hasAudio ? transportActions.length - 1 : 3;
+      const TRANSPORT_COUNT = transportActions.length;
 
       switch (event.key) {
         case "ArrowLeft":
-        case "ArrowRight": {
           event.preventDefault();
-          const direction = event.key === "ArrowLeft" ? -1 : 1;
-          const next = selectedControl + direction * (hasAudio ? 1 : 3);
-          if (next >= 0 && next <= lastControl) {
-            setMusicState({ transportIndex: next });
-            playSelect();
-          }
+          setMusicState({
+            transportIndex: transportIndex > 0 ? transportIndex - 1 : transportIndex,
+          });
+          if (transportIndex > 0) playSelect();
           break;
-        }
+        case "ArrowRight":
+          event.preventDefault();
+          setMusicState({
+            transportIndex: transportIndex < TRANSPORT_COUNT - 1 ? transportIndex + 1 : transportIndex,
+          });
+          if (transportIndex < TRANSPORT_COUNT - 1) playSelect();
+          break;
         case "ArrowUp":
           event.preventDefault();
           prevTrack();
@@ -402,7 +399,7 @@ export function MusicScreen({
         case "Enter":
           if (event.target instanceof HTMLButtonElement) return;
           event.preventDefault();
-          if (!event.repeat) transportActions[selectedControl]?.();
+          if (!event.repeat) transportActions[transportIndex]?.();
           break;
       }
     }
@@ -423,8 +420,7 @@ export function MusicScreen({
     seekBy,
     setMusicState,
     stop,
-    selectedControl,
-    hasAudio,
+    transportIndex,
     viewMode,
     active,
   ]);
@@ -680,74 +676,50 @@ export function MusicScreen({
               Track {currentTrack.number}
             </div>
 
-            {hasAudio ? (
-              <div
-                className="ps2-text"
-                style={{
-                  color: "#F6F8FB",
-                  fontSize: compact ? "clamp(28px, 6.8vw, 42px)" : "clamp(36px, 3.4vw, 56px)",
-                  fontWeight: 700,
-                  letterSpacing: "0.02em",
-                  lineHeight: 1.1,
-                  transformOrigin: "left center",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {formatElapsedTime(currentSeconds)}
-              </div>
-            ) : (
-              <div
-                className="ps2-text"
-                style={{
-                  maxWidth: compact ? "min(80vw, 320px)" : "min(48vw, 500px)",
-                  transform: "none",
-                  fontSize: compact ? 18 : 22,
-                  lineHeight: 1.35,
-                  fontWeight: 700,
-                }}
-              >
-                <div>{info.title}</div>
-                <div style={{ fontSize: "0.88em", color: "#C9D6E7" }}>{info.artist}</div>
-                <div style={{ fontSize: "0.88em", marginTop: 8, color: "#F3D891" }}>{t("music.noAudio")}</div>
-              </div>
-            )}
+            <div
+              className="ps2-text"
+              style={{
+                color: "#F6F8FB",
+                fontSize: compact ? "clamp(28px, 6.8vw, 42px)" : "clamp(36px, 3.4vw, 56px)",
+                fontWeight: 700,
+                letterSpacing: "0.02em",
+                lineHeight: 1.1,
+                transformOrigin: "left center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {formatElapsedTime(currentSeconds)}
+            </div>
 
             <div style={{ alignItems: "center", display: "flex", gap: compact ? "8px" : "12px" }}>
-              <TransportButton aria-label="Previous track" isCursor={selectedControl === 0} onClick={prevTrack}>
-                <MediaControlIcon active={selectedControl === 0} name="previous" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Previous track" isCursor={transportIndex === 0} onClick={prevTrack}>
+                <MediaControlIcon active={transportIndex === 0} name="previous" size={compact ? 22 : 28} />
               </TransportButton>
               <TransportButton
                 aria-label="Seek backward 10 seconds"
-                disabled={!hasAudio}
-                isCursor={selectedControl === 1}
+                isCursor={transportIndex === 1}
                 onClick={() => seekBy(-10)}
               >
-                <MediaControlIcon active={selectedControl === 1} name="seekBack" size={compact ? 22 : 28} />
+                <MediaControlIcon active={transportIndex === 1} name="seekBack" size={compact ? 22 : 28} />
               </TransportButton>
               <TransportButton
                 aria-label="Seek forward 10 seconds"
-                disabled={!hasAudio}
-                isCursor={selectedControl === 2}
+                isCursor={transportIndex === 2}
                 onClick={() => seekBy(10)}
               >
-                <MediaControlIcon active={selectedControl === 2} name="seekForward" size={compact ? 22 : 28} />
+                <MediaControlIcon active={transportIndex === 2} name="seekForward" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton aria-label="Next track" isCursor={selectedControl === 3} onClick={nextTrack}>
-                <MediaControlIcon active={selectedControl === 3} name="next" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Next track" isCursor={transportIndex === 3} onClick={nextTrack}>
+                <MediaControlIcon active={transportIndex === 3} name="next" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton
-                aria-label="Play"
-                disabled={!hasAudio}
-                isCursor={selectedControl === 4}
-                onClick={errorMessage ? retry : play}
-              >
-                <MediaControlIcon active={selectedControl === 4} name="play" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Play" isCursor={transportIndex === 4} onClick={errorMessage ? retry : play}>
+                <MediaControlIcon active={transportIndex === 4} name="play" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton aria-label="Pause" disabled={!hasAudio} isCursor={selectedControl === 5} onClick={pause}>
-                <MediaControlIcon active={selectedControl === 5} name="pause" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Pause" isCursor={transportIndex === 5} onClick={pause}>
+                <MediaControlIcon active={transportIndex === 5} name="pause" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton aria-label="Stop" disabled={!hasAudio} isCursor={selectedControl === 6} onClick={stop}>
-                <MediaControlIcon active={selectedControl === 6} name="stop" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Stop" isCursor={transportIndex === 6} onClick={stop}>
+                <MediaControlIcon active={transportIndex === 6} name="stop" size={compact ? 22 : 28} />
               </TransportButton>
             </div>
           </div>
@@ -759,9 +731,7 @@ export function MusicScreen({
       {transitionCube ? <TransitioningTrackCube track={transitionCube.track} transitionCube={transitionCube} /> : null}
 
       <div aria-live={active ? "polite" : "off"} aria-hidden={!active} style={SR_ONLY_STYLE}>
-        {!hasAudio && viewMode === "player"
-          ? `${info.title} · ${info.artist} · ${t("music.noAudio")}`
-          : liveRegionMessage}
+        {liveRegionMessage}
       </div>
     </div>
   );
@@ -895,13 +865,11 @@ function MusicGridDebugPanel({ columnCount }: { columnCount: number }) {
 function TransportButton({
   "aria-label": ariaLabel,
   children,
-  disabled = false,
   isCursor = false,
   onClick,
 }: {
   "aria-label": string;
   children: React.ReactNode;
-  disabled?: boolean;
   isCursor?: boolean;
   onClick: () => void;
 }) {
@@ -909,15 +877,13 @@ function TransportButton({
     <button
       type="button"
       aria-label={ariaLabel}
-      disabled={disabled}
       onClick={onClick}
       style={{
         alignItems: "center",
         background: "transparent",
         border: "none",
         borderRadius: "6px",
-        cursor: disabled ? "default" : "pointer",
-        opacity: disabled ? 0.32 : 1,
+        cursor: "pointer",
         display: "inline-flex",
         filter: isCursor ? "drop-shadow(0 0 8px rgba(255,255,255,0.9))" : "none",
         justifyContent: "center",

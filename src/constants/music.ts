@@ -1,16 +1,14 @@
 "use client";
 
-interface TrackInfo {
+export interface MusicTrack {
   id: string;
   number: number;
   title: string;
   artist: string;
   accentColor: string;
   english?: { title: string; artist: string };
+  youtubeUrl: string;
 }
-
-// A reference identifies the requested performance but is never a playback source.
-export type MusicTrack = TrackInfo & ({ youtubeUrl: string } | { youtubeUrl: null; referenceVideoId: string });
 
 const TRACK_COLORS = [
   "#52C83E",
@@ -43,8 +41,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     accentColor: TRACK_COLORS[1],
     artist: "ミッシャ・マイスキー",
     english: { title: "Bach: Cello Suite No. 1 in G Major, I. Prelude", artist: "Mischa Maisky" },
-    youtubeUrl: null,
-    referenceVideoId: "tNUn4TyvdY0",
+    youtubeUrl: "https://www.youtube.com/watch?v=tNUn4TyvdY0",
     id: "track-2",
     number: 2,
     title: "バッハ 無伴奏チェロ組曲第1番 ト長調 前奏曲",
@@ -116,8 +113,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   {
     accentColor: TRACK_COLORS[10],
     artist: "Joe Hisaishi",
-    youtubeUrl: null,
-    referenceVideoId: "iKMHCmDdJ2U",
+    youtubeUrl: "https://www.youtube.com/watch?v=iKMHCmDdJ2U",
     id: "track-11",
     number: 11,
     title: "il porco rosso",
@@ -125,8 +121,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   {
     accentColor: TRACK_COLORS[11],
     artist: "Fujii Kaze",
-    youtubeUrl: null,
-    referenceVideoId: "YbHmWUBS8N0",
+    youtubeUrl: "https://www.youtube.com/watch?v=YbHmWUBS8N0",
     id: "track-12",
     number: 12,
     title: "エイリアンズ（キリンジ）ピアノ",
@@ -135,8 +130,7 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     accentColor: TRACK_COLORS[12],
     artist: "かてぃん",
     english: { title: "To Zanarkand", artist: "Cateen" },
-    youtubeUrl: null,
-    referenceVideoId: "NduWMqDuRmU",
+    youtubeUrl: "https://www.youtube.com/watch?v=NduWMqDuRmU",
     id: "track-13",
     number: 13,
     title: "ザナルカンドにて",
@@ -144,22 +138,9 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   {
     accentColor: TRACK_COLORS[13],
     artist: "mitsume",
-    youtubeUrl: null,
-    referenceVideoId: "KkPMS3XhDqE",
+    youtubeUrl: "https://www.youtube.com/watch?v=KkPMS3XhDqE",
     id: "track-14",
     number: 14,
     title: "スペア",
   },
 ];
-
-export function getTrackIndex(
-  tracks: readonly MusicTrack[],
-  current: number,
-  action: "previous" | "next" | "autoplay",
-): number | undefined {
-  const step = action === "previous" ? -1 : 1;
-  for (let i = current + step; i >= 0 && i < tracks.length; i += step) {
-    if (action !== "autoplay" || tracks[i].youtubeUrl) return i;
-  }
-  return undefined;
-}
