@@ -118,16 +118,13 @@ export function MusicScreen({
   const columnCount = compact ? GRID_COLUMNS.mobile : GRID_COLUMNS.desktop;
   const gridLayout = compact ? GRID_LAYOUT.mobile : GRID_LAYOUT.desktop;
   const gridCamera = compact ? GRID_CAMERA.mobile : GRID_CAMERA.desktop;
-  const sideDetails = !isPortrait && height < 560;
   const rows = Math.ceil(MUSIC_TRACKS.length / columnCount);
   const gridHeight = rows * gridLayout.boxSize + (rows - 1) * gridLayout.gapY;
   const gridWidth = columnCount * gridLayout.boxSize + (columnCount - 1) * gridLayout.gapX;
-  // Reserve space for the header, selected track details and Enter/Back on short screens.
-  const gridScale = Math.min(
-    1,
-    (sideDetails ? width * 0.5 : width * 0.92) / gridWidth,
-    Math.max(1, height - (sideDetails ? 156 : compact ? 260 : 340)) / gridHeight,
-  );
+  // Keep the last row above Enter/Back even on short landscape screens.
+  const gridBottom = height - (compact ? 56 : 72);
+  const gridTop = Math.max(compact ? 80 : 116, Math.min(height * (compact ? 0.28 : 0.22), gridBottom - gridHeight));
+  const gridScale = Math.min(1, (width * 0.92) / gridWidth, Math.max(1, gridBottom - gridTop) / gridHeight);
   const playerCubeSize = compact ? PLAYER_CUBE_SIZE.mobile : PLAYER_CUBE_SIZE.desktop;
   const cursorIndex = useAppStore((state) => state.screenState.music.cursorIndex);
   const viewMode = useAppStore((state) => state.screenState.music.viewMode);
@@ -166,8 +163,6 @@ export function MusicScreen({
 
   const activeTrack = PLAYER_TRACKS[activeTrackIndex] ?? PLAYER_TRACKS[0];
   const currentTrack = viewMode === "grid" ? (MUSIC_TRACKS[cursorIndex] ?? activeTrack) : activeTrack;
-  const linkedTrack =
-    "href" in currentTrack ? (locale === "en" && currentTrack.english ? currentTrack.english : currentTrack) : null;
   const liveRegionMessage = useMemo(
     () =>
       createLiveRegionMessage({
@@ -512,16 +507,9 @@ export function MusicScreen({
           inert={viewMode !== "grid"}
           style={{
             left: "50%",
-            display: "grid",
-            alignItems: "center",
-            gridTemplateColumns: sideDetails ? "56% 44%" : "100%",
-            maxWidth: sideDetails ? "94vw" : compact ? "min(92vw, 440px)" : "min(76vw, 980px)",
+            maxWidth: compact ? "min(92vw, 440px)" : "min(76vw, 980px)",
             opacity: viewMode === "grid" || viewMode === "returning" ? 1 : 0,
-            paddingTop: sideDetails
-              ? 90
-              : compact
-                ? "clamp(80px, 100dvh - 540px, 28vh)"
-                : "clamp(116px, 100dvh - 600px, 22vh)",
+            paddingTop: gridTop,
             pointerEvents: viewMode === "grid" ? "auto" : "none",
             position: "absolute",
             top: 0,
@@ -562,7 +550,24 @@ export function MusicScreen({
                 }}
               >
                 {MUSIC_TRACKS.map((track, index) => {
+                  const isTravelTarget = transitionCube?.track.id === track.id;
+                  const returningSettled =
+                    isTravelTarget && transitionCube?.returning === true && transitionCube?.settled;
+                  const hiddenForTravel = isTravelTarget && !returningSettled;
+
                   const controls = {
+                    style: {
+                      alignItems: "center",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      display: "flex",
+                      justifyContent: "center",
+                      opacity: hiddenForTravel ? 0 : 1,
+                      padding: 0,
+                      transformStyle: "preserve-3d",
+                      transition: returningSettled ? `opacity 0s linear ${RETURN_CROSSFADE_DELAY_MS}ms` : undefined,
+                    } satisfies React.CSSProperties,
                     ref: (node: HTMLButtonElement | HTMLAnchorElement | null) => {
                       trackButtonRefs.current[index] = node;
                     },
@@ -576,7 +581,6 @@ export function MusicScreen({
                       boxSize={gridLayout.boxSize}
                       color={track.accentColor}
                       entered={index < enteredCount}
-                      external={"href" in track}
                       isCursor={index === cursorIndex}
                       isSpinning={false}
                       number={track.number}
@@ -597,35 +601,17 @@ export function MusicScreen({
                           setMusicState({ cursorIndex: index });
                         }}
                         aria-label={label}
-                        style={{ transformStyle: "preserve-3d" }}
                       >
                         {cube}
                       </a>
                     );
                   }
-                  const isTravelTarget = transitionCube?.track.id === track.id;
-                  const returningSettled =
-                    isTravelTarget && transitionCube?.returning === true && transitionCube?.settled;
-                  const hiddenForTravel = isTravelTarget && !returningSettled;
-
                   return (
                     <button
                       key={track.id}
                       {...controls}
                       type="button"
                       onClick={() => handleActivateTrack(track, index)}
-                      style={{
-                        alignItems: "center",
-                        background: "none",
-                        border: "none",
-                        cursor: "pointer",
-                        display: "flex",
-                        justifyContent: "center",
-                        opacity: hiddenForTravel ? 0 : 1,
-                        padding: 0,
-                        transformStyle: "preserve-3d",
-                        transition: returningSettled ? `opacity 0s linear ${RETURN_CROSSFADE_DELAY_MS}ms` : undefined,
-                      }}
                     >
                       {cube}
                     </button>
@@ -634,24 +620,6 @@ export function MusicScreen({
               </div>
             </div>
           </div>
-
-          {linkedTrack ? (
-            <div
-              aria-live="polite"
-              style={{
-                color: "#F1F5FA",
-                fontSize: compact || sideDetails ? 16 : 22,
-                fontWeight: 700,
-                lineHeight: 1.45,
-                marginTop: sideDetails ? 0 : compact ? 12 : 24,
-                textAlign: "center",
-              }}
-            >
-              <div style={{ fontSize: compact || sideDetails ? 19 : 28 }}>{linkedTrack.title}</div>
-              <div>{linkedTrack.artist}</div>
-              <div style={{ color: "#75D9EB" }}>{t("music.openYoutube")} ↗</div>
-            </div>
-          ) : null}
         </div>
 
         <div
@@ -960,7 +928,6 @@ const TrackCube = React.memo(function TrackCube({
   boxSize,
   color,
   entered = true,
-  external = false,
   isCursor,
   isSpinning,
   number,
@@ -969,7 +936,6 @@ const TrackCube = React.memo(function TrackCube({
   boxSize: number;
   color: string;
   entered?: boolean;
-  external?: boolean;
   isCursor: boolean;
   isSpinning: boolean;
   number: number;
@@ -1037,11 +1003,6 @@ const TrackCube = React.memo(function TrackCube({
             >
               {number}
             </span>
-            {external ? (
-              <span aria-hidden="true" style={{ position: "absolute", top: 0, right: 4, fontSize: boxSize * 0.24 }}>
-                ↗
-              </span>
-            ) : null}
           </CubeFace>
           {/* back */}
           <CubeFace

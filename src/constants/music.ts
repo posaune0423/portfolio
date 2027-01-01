@@ -25,10 +25,11 @@ const TRACK_COLORS = [
   "#385FC2",
   "#5A46C4",
   "#7C4FC6",
-  "#C84443",
-  "#E28B36",
-  "#DDB82D",
-  "#B4C734",
+  // Continue the first ten hues' average step (~17°) at track 10's saturation and lightness.
+  "#9D4FC6",
+  "#BF4FC6",
+  "#C64FAB",
+  "#C64F8A",
 ] as const;
 
 export const MUSIC_TRACKS: (MusicTrack | LinkedTrack)[] = [
