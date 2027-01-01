@@ -113,11 +113,21 @@ export function MusicScreen({
 }) {
   const { playEnter, playSelect } = useNavigationSound();
   const { locale, t } = useLanguage();
-  const { isMobile, isPortrait } = useViewport();
+  const { height, width, isMobile, isPortrait } = useViewport();
   const compact = isMobile || isPortrait;
   const columnCount = compact ? GRID_COLUMNS.mobile : GRID_COLUMNS.desktop;
   const gridLayout = compact ? GRID_LAYOUT.mobile : GRID_LAYOUT.desktop;
   const gridCamera = compact ? GRID_CAMERA.mobile : GRID_CAMERA.desktop;
+  const sideDetails = !isPortrait && height < 560;
+  const rows = Math.ceil(MUSIC_TRACKS.length / columnCount);
+  const gridHeight = rows * gridLayout.boxSize + (rows - 1) * gridLayout.gapY;
+  const gridWidth = columnCount * gridLayout.boxSize + (columnCount - 1) * gridLayout.gapX;
+  // Reserve space for the header, selected track details and Enter/Back on short screens.
+  const gridScale = Math.min(
+    1,
+    (sideDetails ? width * 0.5 : width * 0.92) / gridWidth,
+    Math.max(1, height - (sideDetails ? 156 : compact ? 260 : 340)) / gridHeight,
+  );
   const playerCubeSize = compact ? PLAYER_CUBE_SIZE.mobile : PLAYER_CUBE_SIZE.desktop;
   const cursorIndex = useAppStore((state) => state.screenState.music.cursorIndex);
   const viewMode = useAppStore((state) => state.screenState.music.viewMode);
@@ -351,8 +361,9 @@ export function MusicScreen({
             moveCursor(cursorIndex + columnCount);
             break;
           case "Enter":
+            if (event.target instanceof HTMLButtonElement && !trackButtonRefs.current.includes(event.target)) return;
             event.preventDefault();
-            trackButtonRefs.current[cursorIndex]?.click();
+            if (!event.repeat) trackButtonRefs.current[cursorIndex]?.click();
             break;
         }
         return;
@@ -501,9 +512,16 @@ export function MusicScreen({
           inert={viewMode !== "grid"}
           style={{
             left: "50%",
-            maxWidth: compact ? "min(92vw, 440px)" : "min(76vw, 980px)",
+            display: "grid",
+            alignItems: "center",
+            gridTemplateColumns: sideDetails ? "56% 44%" : "100%",
+            maxWidth: sideDetails ? "94vw" : compact ? "min(92vw, 440px)" : "min(76vw, 980px)",
             opacity: viewMode === "grid" || viewMode === "returning" ? 1 : 0,
-            paddingTop: compact ? "clamp(80px, 100dvh - 540px, 28vh)" : "clamp(116px, 100dvh - 600px, 22vh)",
+            paddingTop: sideDetails
+              ? 90
+              : compact
+                ? "clamp(80px, 100dvh - 540px, 28vh)"
+                : "clamp(116px, 100dvh - 600px, 22vh)",
             pointerEvents: viewMode === "grid" ? "auto" : "none",
             position: "absolute",
             top: 0,
@@ -524,6 +542,7 @@ export function MusicScreen({
               justifyContent: "center",
               perspective: gridCamera.perspective,
               perspectiveOrigin: gridCamera.perspectiveOrigin,
+              zoom: gridScale,
               width: "100%",
             }}
           >
@@ -621,14 +640,14 @@ export function MusicScreen({
               aria-live="polite"
               style={{
                 color: "#F1F5FA",
-                fontSize: compact ? 16 : 22,
+                fontSize: compact || sideDetails ? 16 : 22,
                 fontWeight: 700,
                 lineHeight: 1.45,
-                marginTop: compact ? 12 : 24,
+                marginTop: sideDetails ? 0 : compact ? 12 : 24,
                 textAlign: "center",
               }}
             >
-              <div style={{ fontSize: compact ? 19 : 28 }}>{linkedTrack.title}</div>
+              <div style={{ fontSize: compact || sideDetails ? 19 : 28 }}>{linkedTrack.title}</div>
               <div>{linkedTrack.artist}</div>
               <div style={{ color: "#75D9EB" }}>{t("music.openYoutube")} ↗</div>
             </div>
