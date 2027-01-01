@@ -5,17 +5,16 @@ import { test } from "vite-plus/test";
 import { MUSIC_TRACKS } from "../../src/constants/music";
 import { formatElapsedTime, getYoutubeErrorMessage, parseYoutubeTrackSource } from "../../src/lib/youtube";
 
-test("music constants define the requested ten tracks in order", () => {
-  assert.equal(MUSIC_TRACKS.length, 10);
+test("the grid preserves the original positions and continues the track numbering", () => {
   assert.deepEqual(
     MUSIC_TRACKS.map((track) => track.number),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
   );
   assert.deepEqual(
     MUSIC_TRACKS.map((track) => track.title),
     [
       "あの夏へ",
-      "無伴奏チェロ組曲",
+      "バッハ 無伴奏チェロ組曲第1番 ト長調 前奏曲",
       "ベートーベン7",
       "Believe me",
       "憧れの非日常",
@@ -24,6 +23,32 @@ test("music constants define the requested ten tracks in order", () => {
       "白虎野の娘",
       "Welcome トゥ 混沌",
       "ロビンソン",
+      "il porco rosso",
+      "エイリアンズ（キリンジ）ピアノ",
+      "ザナルカンドにて",
+      "スペア",
+    ],
+  );
+});
+
+test("every track in the Audio CD has an in-site YouTube playback source", () => {
+  assert.deepEqual(
+    MUSIC_TRACKS.map((track) => parseYoutubeTrackSource(track.youtubeUrl).videoId),
+    [
+      "TK1Ij_-mank",
+      "tNUn4TyvdY0",
+      "QYVHvaFI6LM",
+      "758vUmu7F-Y",
+      "O_Om4naEK-Y",
+      "OHtIKIs2u-I",
+      "cKQc-cbAvdQ",
+      "x07HqlAufR4",
+      "iH_YJde1yps",
+      "51CH3dPaWXc",
+      "iKMHCmDdJ2U",
+      "YbHmWUBS8N0",
+      "NduWMqDuRmU",
+      "KkPMS3XhDqE",
     ],
   );
 });

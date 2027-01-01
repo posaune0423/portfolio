@@ -5,8 +5,9 @@ export interface MusicTrack {
   number: number;
   title: string;
   artist: string;
-  youtubeUrl: string;
   accentColor: string;
+  english?: { title: string; artist: string };
+  youtubeUrl: string;
 }
 
 const TRACK_COLORS = [
@@ -20,6 +21,11 @@ const TRACK_COLORS = [
   "#385FC2",
   "#5A46C4",
   "#7C4FC6",
+  // Continue the first ten hues' average step (~17°) at track 10's saturation and lightness.
+  "#9D4FC6",
+  "#BF4FC6",
+  "#C64FAB",
+  "#C64F8A",
 ] as const;
 
 export const MUSIC_TRACKS: MusicTrack[] = [
@@ -33,11 +39,12 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   },
   {
     accentColor: TRACK_COLORS[1],
-    artist: "ミッッシャ・マイスキー",
+    artist: "ミッシャ・マイスキー",
+    english: { title: "Bach: Cello Suite No. 1 in G Major, I. Prelude", artist: "Mischa Maisky" },
+    youtubeUrl: "https://www.youtube.com/watch?v=tNUn4TyvdY0",
     id: "track-2",
     number: 2,
-    title: "無伴奏チェロ組曲",
-    youtubeUrl: "https://www.youtube.com/watch?v=mGQLXRTl3Z0",
+    title: "バッハ 無伴奏チェロ組曲第1番 ト長調 前奏曲",
   },
   {
     accentColor: TRACK_COLORS[2],
@@ -102,5 +109,38 @@ export const MUSIC_TRACKS: MusicTrack[] = [
     number: 10,
     title: "ロビンソン",
     youtubeUrl: "https://www.youtube.com/watch?v=51CH3dPaWXc",
+  },
+  {
+    accentColor: TRACK_COLORS[10],
+    artist: "Joe Hisaishi",
+    youtubeUrl: "https://www.youtube.com/watch?v=iKMHCmDdJ2U",
+    id: "track-11",
+    number: 11,
+    title: "il porco rosso",
+  },
+  {
+    accentColor: TRACK_COLORS[11],
+    artist: "Fujii Kaze",
+    youtubeUrl: "https://www.youtube.com/watch?v=YbHmWUBS8N0",
+    id: "track-12",
+    number: 12,
+    title: "エイリアンズ（キリンジ）ピアノ",
+  },
+  {
+    accentColor: TRACK_COLORS[12],
+    artist: "かてぃん",
+    english: { title: "To Zanarkand", artist: "Cateen" },
+    youtubeUrl: "https://www.youtube.com/watch?v=NduWMqDuRmU",
+    id: "track-13",
+    number: 13,
+    title: "ザナルカンドにて",
+  },
+  {
+    accentColor: TRACK_COLORS[13],
+    artist: "mitsume",
+    youtubeUrl: "https://www.youtube.com/watch?v=KkPMS3XhDqE",
+    id: "track-14",
+    number: 14,
+    title: "スペア",
   },
 ];

@@ -111,11 +111,20 @@ export function MusicScreen({
   transparentBackground?: boolean;
 }) {
   const { playEnter, playSelect } = useNavigationSound();
-  const { isMobile, isPortrait } = useViewport();
+  const { height, width, isMobile, isPortrait } = useViewport();
   const compact = isMobile || isPortrait;
   const columnCount = compact ? GRID_COLUMNS.mobile : GRID_COLUMNS.desktop;
   const gridLayout = compact ? GRID_LAYOUT.mobile : GRID_LAYOUT.desktop;
   const gridCamera = compact ? GRID_CAMERA.mobile : GRID_CAMERA.desktop;
+  const rows = Math.ceil(MUSIC_TRACKS.length / columnCount);
+  const gridHeight = rows * gridLayout.boxSize + (rows - 1) * gridLayout.gapY;
+  const gridWidth = columnCount * gridLayout.boxSize + (columnCount - 1) * gridLayout.gapX;
+  // Keep the last row above Enter/Back even on short landscape screens.
+  const gridBottom = height - (compact ? 56 : 72);
+  const gridTop = Math.max(compact ? 80 : 116, Math.min(height * (compact ? 0.28 : 0.22), gridBottom - gridHeight));
+  // Perspective widens the front row, especially in the four-row compact grid.
+  const availableWidth = width * (compact ? 0.88 : 0.92);
+  const gridScale = Math.min(1, availableWidth / gridWidth, Math.max(1, gridBottom - gridTop) / gridHeight);
   const playerCubeSize = compact ? PLAYER_CUBE_SIZE.mobile : PLAYER_CUBE_SIZE.desktop;
   const cursorIndex = useAppStore((state) => state.screenState.music.cursorIndex);
   const viewMode = useAppStore((state) => state.screenState.music.viewMode);
@@ -152,8 +161,8 @@ export function MusicScreen({
     viewModeRef.current = viewMode;
   }, [viewMode]);
 
-  const currentTrack = MUSIC_TRACKS[viewMode === "grid" ? cursorIndex : activeTrackIndex] ?? MUSIC_TRACKS[0];
   const activeTrack = MUSIC_TRACKS[activeTrackIndex] ?? MUSIC_TRACKS[0];
+  const currentTrack = viewMode === "grid" ? (MUSIC_TRACKS[cursorIndex] ?? activeTrack) : activeTrack;
   const liveRegionMessage = useMemo(
     () =>
       createLiveRegionMessage({
@@ -189,10 +198,10 @@ export function MusicScreen({
     stop();
 
     const source = playerDockRef.current;
-    const targetIndex = activeTrackIndex;
-    const track = MUSIC_TRACKS[targetIndex];
+    const track = activeTrack;
+    const targetIndex = MUSIC_TRACKS.indexOf(track);
 
-    if (!source || !track) {
+    if (!source || targetIndex < 0) {
       setMusicState({ transportIndex: 4, viewMode: "grid" });
       return;
     }
@@ -238,14 +247,7 @@ export function MusicScreen({
         setMusicState({ transportIndex: 4, viewMode: "grid" });
       }, PLAYER_TRANSITION_MS + 60);
     });
-  }, [
-    activeTrackIndex,
-    clearTransitionTimer,
-    gridCamera.perspective,
-    gridCamera.perspectiveOrigin,
-    setMusicState,
-    stop,
-  ]);
+  }, [activeTrack, clearTransitionTimer, gridCamera.perspective, gridCamera.perspectiveOrigin, setMusicState, stop]);
 
   useEffect(() => {
     function interceptBack(e: Event) {
@@ -272,10 +274,7 @@ export function MusicScreen({
   }, [clearTransitionTimer, setMusicState]);
 
   const handleActivateTrack = useCallback(
-    (index: number) => {
-      const selectedTrack = MUSIC_TRACKS[index];
-      if (!selectedTrack) return;
-
+    (selectedTrack: MusicTrack, index: number) => {
       playEnter();
       selectTrack(index, true);
       setMusicState({ cursorIndex: index });
@@ -357,8 +356,9 @@ export function MusicScreen({
             moveCursor(cursorIndex + columnCount);
             break;
           case "Enter":
+            if (event.target instanceof HTMLButtonElement && !trackButtonRefs.current.includes(event.target)) return;
             event.preventDefault();
-            handleActivateTrack(cursorIndex);
+            if (!event.repeat) trackButtonRefs.current[cursorIndex]?.click();
             break;
         }
         return;
@@ -399,8 +399,9 @@ export function MusicScreen({
           nextTrack();
           break;
         case "Enter":
+          if (event.target instanceof HTMLButtonElement) return;
           event.preventDefault();
-          transportActions[transportIndex]?.();
+          if (!event.repeat) transportActions[transportIndex]?.();
           break;
       }
     }
@@ -411,13 +412,11 @@ export function MusicScreen({
     columnCount,
     cursorIndex,
     errorMessage,
-    handleActivateTrack,
     moveCursor,
     nextTrack,
     pause,
     play,
     playSelect,
-    playerState,
     prevTrack,
     retry,
     seekBy,
@@ -506,11 +505,12 @@ export function MusicScreen({
 
       <div style={{ inset: 0, position: "absolute" }}>
         <div
+          inert={viewMode !== "grid"}
           style={{
             left: "50%",
             maxWidth: compact ? "min(92vw, 440px)" : "min(76vw, 980px)",
             opacity: viewMode === "grid" || viewMode === "returning" ? 1 : 0,
-            paddingTop: compact ? "28vh" : "22vh",
+            paddingTop: gridTop,
             pointerEvents: viewMode === "grid" ? "auto" : "none",
             position: "absolute",
             top: 0,
@@ -531,6 +531,7 @@ export function MusicScreen({
               justifyContent: "center",
               perspective: gridCamera.perspective,
               perspectiveOrigin: gridCamera.perspectiveOrigin,
+              zoom: gridScale,
               width: "100%",
             }}
           >
@@ -562,7 +563,12 @@ export function MusicScreen({
                         trackButtonRefs.current[index] = node;
                       }}
                       type="button"
-                      onClick={() => handleActivateTrack(index)}
+                      onFocus={() => setMusicState({ cursorIndex: index })}
+                      onPointerMove={(event) => {
+                        if (event.pointerType === "mouse" && cursorIndex !== index)
+                          setMusicState({ cursorIndex: index });
+                      }}
+                      onClick={() => handleActivateTrack(track, index)}
                       style={{
                         alignItems: "center",
                         background: "none",
@@ -593,6 +599,7 @@ export function MusicScreen({
         </div>
 
         <div
+          inert={viewMode !== "player"}
           style={{
             alignItems: "center",
             display: "flex",
@@ -686,7 +693,13 @@ export function MusicScreen({
               {formatElapsedTime(currentSeconds)}
             </div>
 
-            <div style={{ alignItems: "center", display: "flex", gap: compact ? "8px" : "12px" }}>
+            <div
+              style={{
+                alignItems: "center",
+                display: "flex",
+                gap: width < 360 ? "2px" : compact ? "8px" : "12px",
+              }}
+            >
               <TransportButton aria-label="Previous track" isCursor={transportIndex === 0} onClick={prevTrack}>
                 <MediaControlIcon active={transportIndex === 0} name="previous" size={compact ? 22 : 28} />
               </TransportButton>

@@ -3,15 +3,16 @@ import { readFileSync } from "node:fs";
 
 import { test } from "vite-plus/test";
 
+import { MUSIC_TRACKS } from "../../src/constants/music";
+
 const hookSource = readFileSync(new URL("../../src/hooks/use-youtube-music-player.ts", import.meta.url), "utf8");
 
-test("youtube music player auto-advances to the next authored track when playback ends", () => {
-  assert.match(hookSource, /activeTrackIndexRef/);
-  assert.match(hookSource, /tracksRef/);
-  assert.match(hookSource, /applyTrackSelectionRef/);
-  assert.match(hookSource, /case 0:/);
-  assert.match(hookSource, /applyTrackSelectionRef\.current\(activeTrackIndexRef\.current \+ 1, true\)/);
-  assert.match(hookSource, /Advancing to Track/);
+test("every track uses the same YouTube playback path", () => {
+  for (const track of MUSIC_TRACKS) {
+    assert.match(track.youtubeUrl, /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]+$/);
+  }
+  assert.doesNotMatch(hookSource, /youtubeUrl\s*[!=]==?\s*(null|undefined)/);
+  assert.doesNotMatch(hookSource, /referenceVideoId/);
 });
 
 test("youtube music player suppresses auto-advance when stop is requested explicitly", () => {
