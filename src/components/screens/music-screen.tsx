@@ -1,21 +1,20 @@
 "use client";
 
-import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { MediaControlIcon } from "@/components/shared/media-icons";
 import { SHOW_THREE_SCENE_HELPER, ThreeSceneHelperPanel } from "@/components/shared/three-scene-helper-panel";
 import { useNavigationSound } from "@/components/shared/use-navigation-sound";
 import { useViewport } from "@/components/shared/use-viewport";
 import { MUSIC_TRACKS } from "@/constants/music";
-import type { MusicTrack } from "@/constants/music";
 import { useYoutubeMusicPlayer } from "@/hooks/use-youtube-music-player";
 import { stopAmbientAudio } from "@/lib/ambient-audio";
 import { useAppStore } from "@/lib/app-store";
+import { getGridPose, getReturnSpin, PLAYER_TRANSITION_MS } from "@/lib/music-cube-motion";
 import { formatElapsedTime, HIDDEN_YOUTUBE_PLAYER_DIMENSION } from "@/lib/youtube";
 
 const GRID_COLUMNS = { desktop: 5, mobile: 4 } as const;
-const PLAYER_TRANSITION_MS = 900;
+
 const PLAYER_CUBE_SIZE = { desktop: 188, mobile: 128 } as const;
 const GRID_LAYOUT = {
   desktop: {
@@ -32,21 +31,18 @@ const GRID_LAYOUT = {
 const GRID_CAMERA_TILT = "rotateX(38deg)";
 const GRID_CAMERA = {
   desktop: {
-    perspective: "1600px",
-    perspectiveOrigin: "50% 36%",
-    transform: GRID_CAMERA_TILT,
+    perspective: 1600,
+    origin: 0.36,
+    transform: `${GRID_CAMERA_TILT} scale(1)`,
   },
   mobile: {
-    perspective: "1200px",
-    perspectiveOrigin: "50% 32%",
+    perspective: 1200,
+    origin: 0.32,
     transform: "rotateX(34deg) scale(0.98)",
   },
 } as const;
-const PLAYER_CAMERA = {
-  perspective: "1160px",
-  perspectiveOrigin: "50% 36%",
-  transform: GRID_CAMERA_TILT,
-} as const;
+const PLAYER_POSE =
+  "translate(0, -14%) perspective(1160px) translateY(14%) rotateX(38deg) scale(1) translate3d(0, 0, 0) scale3d(1, 1, 1)";
 const SR_ONLY_STYLE = {
   border: 0,
   clip: "rect(0 0 0 0)",
@@ -58,34 +54,6 @@ const SR_ONLY_STYLE = {
   whiteSpace: "nowrap",
   width: "1px",
 } as const satisfies React.CSSProperties;
-
-interface CubeRect {
-  height: number;
-  left: number;
-  top: number;
-  width: number;
-}
-
-interface TransitionCubeState {
-  fromRect: CubeRect;
-  gridPerspective?: string;
-  gridPerspectiveOrigin?: string;
-  returning?: boolean;
-  returnSpinAngle?: number;
-  settled: boolean;
-  spinOffset: number;
-  toRect: CubeRect;
-  track: MusicTrack;
-}
-
-function toViewportRect(rect: DOMRect): CubeRect {
-  return {
-    height: rect.height,
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-  };
-}
 
 function createLiveRegionMessage({
   errorMessage,
@@ -130,7 +98,7 @@ export function MusicScreen({
   const viewMode = useAppStore((state) => state.screenState.music.viewMode);
   const transportIndex = useAppStore((state) => state.screenState.music.transportIndex);
   const setMusicState = useAppStore((state) => state.setMusicState);
-  const [transitionCube, setTransitionCube] = useState<TransitionCubeState | null>(null);
+
   const [enteredCount, setEnteredCount] = useState(0);
   const {
     activeTrackIndex,
@@ -151,9 +119,10 @@ export function MusicScreen({
   } = useYoutubeMusicPlayer(MUSIC_TRACKS);
   const trackButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const playerDockRef = useRef<HTMLDivElement | null>(null);
-  const transitionTimerRef = useRef<number | null>(null);
-  const spinStartTimeRef = useRef(0);
-  const [playerSpinOffset, setPlayerSpinOffset] = useState(0);
+  const gridCameraRef = useRef<HTMLDivElement>(null);
+  const movingCubeRef = useRef<HTMLDivElement>(null);
+  const spinRef = useRef<HTMLDivElement>(null);
+  const interruptedPose = useRef<string | null>(null);
   const viewModeRef = useRef(viewMode);
   if (!active && enteredCount !== 0) setEnteredCount(0);
 
@@ -188,134 +157,106 @@ export function MusicScreen({
     return () => window.clearTimeout(timer);
   }, [enteredCount, active]);
 
-  const clearTransitionTimer = useCallback(() => {
-    if (transitionTimerRef.current === null) return;
-    window.clearTimeout(transitionTimerRef.current);
-    transitionTimerRef.current = null;
-  }, []);
+  useLayoutEffect(() => {
+    if (viewMode !== "transition" && viewMode !== "returning") return;
 
-  const handleBackToGrid = useCallback(() => {
-    stop();
-
-    const source = playerDockRef.current;
-    const track = activeTrack;
-    const targetIndex = MUSIC_TRACKS.indexOf(track);
-
-    if (!source || targetIndex < 0) {
-      setMusicState({ transportIndex: 4, viewMode: "grid" });
+    const returning = viewMode === "returning";
+    const finish = () => {
+      setMusicState(returning ? { transportIndex: 4, viewMode: "grid" } : { viewMode: "player" });
+    };
+    const dock = playerDockRef.current;
+    const camera = gridCameraRef.current;
+    const button = trackButtonRefs.current[cursorIndex];
+    const cube = movingCubeRef.current;
+    const spin = spinRef.current;
+    const source = button?.firstElementChild;
+    const startPose = interruptedPose.current ?? PLAYER_POSE;
+    interruptedPose.current = null;
+    if (
+      !dock ||
+      !camera ||
+      !button ||
+      !cube ||
+      !spin ||
+      !source ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      finish();
       return;
     }
 
-    clearTransitionTimer();
-
-    const sourceRect = toViewportRect(source.getBoundingClientRect());
-    const elapsedMs = performance.now() - spinStartTimeRef.current;
-    let spinAngle = ((elapsedMs / 14000) * 360) % 360;
-    if (spinAngle > 180) spinAngle -= 360;
-
-    flushSync(() => {
-      setMusicState({ viewMode: "returning", cursorIndex: targetIndex });
-      setTransitionCube({
-        fromRect: sourceRect,
-        gridPerspective: gridCamera.perspective,
-        gridPerspectiveOrigin: gridCamera.perspectiveOrigin,
-        returning: true,
-        returnSpinAngle: spinAngle,
-        settled: false,
-        spinOffset: 0,
-        toRect: sourceRect,
-        track,
-      });
+    // Project the unrotated cell through the grid camera. Its viewport bounds already include foreshortening.
+    const local = new DOMMatrixReadOnly(getComputedStyle(source).transform);
+    const pose = getGridPose({
+      camera: camera.getBoundingClientRect(),
+      dock: dock.getBoundingClientRect(),
+      origin: gridCamera.origin,
+      zoom: gridScale,
+      offsetX: button.offsetLeft + (button.offsetWidth - gridWidth) / 2,
+      offsetY: button.offsetTop + (button.offsetHeight - gridHeight) / 2,
+      size: gridLayout.boxSize,
+      lift: returning ? -6 : local.m42,
+      scale: returning ? 1 : local.m11,
     });
+    const gridPose = [
+      `translate(${pose.x}px, ${pose.y}px)`,
+      `perspective(${gridCamera.perspective * gridScale}px)`,
+      `translateY(${pose.pivot}px)`,
+      gridCamera.transform,
+      `translate3d(${pose.localX}px, ${pose.localY}px, ${pose.z}px)`,
+      `scale3d(${pose.faceScale}, ${pose.faceScale}, ${pose.depthScale})`,
+    ].join(" ");
 
-    const targetButton = trackButtonRefs.current[targetIndex];
-    if (!targetButton) {
-      setTransitionCube(null);
-      setMusicState({ transportIndex: 4, viewMode: "grid" });
-      return;
-    }
-    const targetRect = toViewportRect(targetButton.getBoundingClientRect());
-
-    window.requestAnimationFrame(() => {
-      setTransitionCube((current) =>
-        current && current.track.id === track.id ? { ...current, toRect: targetRect, settled: true } : current,
+    const timing = { duration: PLAYER_TRANSITION_MS, fill: "both" } as const;
+    const rotation = spin.getAnimations()[0];
+    let unwind: Animation | undefined;
+    if (returning && rotation) {
+      const { angle, firstControl } = getReturnSpin(rotation.effect?.getComputedTiming().progress ?? 0);
+      unwind = spin.animate(
+        {
+          transform: [`rotate3d(1, 1, 0.75, ${angle}deg)`, "rotate3d(1, 1, 0.75, 0deg)"],
+        },
+        { ...timing, easing: `cubic-bezier(0.333333, ${firstControl}, 0.666667, 1)` },
       );
-
-      transitionTimerRef.current = window.setTimeout(() => {
-        clearTransitionTimer();
-        setTransitionCube(null);
-        setMusicState({ transportIndex: 4, viewMode: "grid" });
-      }, PLAYER_TRANSITION_MS + 60);
-    });
-  }, [activeTrack, clearTransitionTimer, gridCamera.perspective, gridCamera.perspectiveOrigin, setMusicState, stop]);
+    }
+    const travel = cube.animate(
+      { transform: returning ? [startPose, gridPose] : [gridPose, PLAYER_POSE] },
+      { ...timing, easing: "cubic-bezier(0.33, 0, 0.22, 1)" },
+    );
+    travel.onfinish = finish;
+    return () => {
+      travel.onfinish = null;
+      travel.cancel();
+      unwind?.cancel();
+    };
+  }, [cursorIndex, gridCamera, gridHeight, gridLayout, gridScale, gridWidth, setMusicState, viewMode]);
 
   useEffect(() => {
     function interceptBack(e: Event) {
-      if (!active) return;
-      if (viewModeRef.current !== "player") return;
+      if (!active || viewModeRef.current === "grid") return;
       e.preventDefault();
-      handleBackToGrid();
+      if (viewModeRef.current === "returning") return;
+      if (viewModeRef.current === "transition" && movingCubeRef.current) {
+        interruptedPose.current = getComputedStyle(movingCubeRef.current).transform;
+      }
+      stop();
+      setMusicState({
+        viewMode: "returning",
+        cursorIndex: viewModeRef.current === "transition" ? cursorIndex : activeTrackIndex,
+      });
     }
     window.addEventListener("app:navigate", interceptBack);
     return () => window.removeEventListener("app:navigate", interceptBack);
-  }, [active, handleBackToGrid]);
-
-  useEffect(() => {
-    return () => {
-      clearTransitionTimer();
-    };
-  }, [clearTransitionTimer]);
-
-  const completeTransition = useCallback(() => {
-    clearTransitionTimer();
-    setPlayerSpinOffset(performance.now() - spinStartTimeRef.current);
-    setTransitionCube(null);
-    setMusicState({ viewMode: "player" });
-  }, [clearTransitionTimer, setMusicState]);
+  }, [active, activeTrackIndex, cursorIndex, setMusicState, stop]);
 
   const handleActivateTrack = useCallback(
-    (selectedTrack: MusicTrack, index: number) => {
+    (index: number) => {
+      if (viewModeRef.current !== "grid") return;
       playEnter();
       selectTrack(index, true);
-      setMusicState({ cursorIndex: index });
-
-      const source = trackButtonRefs.current[index];
-      const target = playerDockRef.current;
-
-      if (!source || !target) {
-        startTransition(() => {
-          setMusicState({ viewMode: "player" });
-        });
-        return;
-      }
-
-      clearTransitionTimer();
-      spinStartTimeRef.current = performance.now();
-
-      const fromRect = toViewportRect(source.getBoundingClientRect());
-
-      flushSync(() => {
-        setMusicState({ viewMode: "transition" });
-        setTransitionCube({
-          fromRect,
-          settled: false,
-          spinOffset: 0,
-          toRect: fromRect,
-          track: selectedTrack,
-        });
-      });
-
-      const toRect = toViewportRect(target.getBoundingClientRect());
-
-      window.requestAnimationFrame(() => {
-        setTransitionCube((current) =>
-          current && current.track.id === selectedTrack.id ? { ...current, toRect, settled: true } : current,
-        );
-      });
-
-      transitionTimerRef.current = window.setTimeout(completeTransition, PLAYER_TRANSITION_MS + 60);
+      setMusicState({ cursorIndex: index, viewMode: "transition" });
     },
-    [clearTransitionTimer, completeTransition, playEnter, selectTrack, setMusicState],
+    [playEnter, selectTrack, setMusicState],
   );
 
   const moveCursor = useCallback(
@@ -441,6 +382,7 @@ export function MusicScreen({
       }}
     >
       <style>{`
+        @media (prefers-reduced-motion: reduce) { .music-spin { animation: none !important; } }
         @keyframes music-cube-twist-walk {
           0%   { transform: rotate3d(1, 1, 0.75, 0deg); }
           100% { transform: rotate3d(1, 1, 0.75, 360deg); }
@@ -526,11 +468,12 @@ export function MusicScreen({
           }}
         >
           <div
+            ref={gridCameraRef}
             style={{
               display: "flex",
               justifyContent: "center",
               perspective: gridCamera.perspective,
-              perspectiveOrigin: gridCamera.perspectiveOrigin,
+              perspectiveOrigin: `50% ${gridCamera.origin * 100}%`,
               zoom: gridScale,
               width: "100%",
             }}
@@ -551,10 +494,7 @@ export function MusicScreen({
                 }}
               >
                 {MUSIC_TRACKS.map((track, index) => {
-                  const isTravelTarget = transitionCube?.track.id === track.id;
-                  const returningSettled =
-                    isTravelTarget && transitionCube?.returning === true && transitionCube?.settled;
-                  const hiddenForTravel = isTravelTarget && !returningSettled;
+                  const hiddenForTravel = viewMode !== "grid" && index === cursorIndex;
 
                   return (
                     <button
@@ -568,7 +508,7 @@ export function MusicScreen({
                         if (event.pointerType === "mouse" && cursorIndex !== index)
                           setMusicState({ cursorIndex: index });
                       }}
-                      onClick={() => handleActivateTrack(track, index)}
+                      onClick={() => handleActivateTrack(index)}
                       style={{
                         alignItems: "center",
                         background: "none",
@@ -576,10 +516,9 @@ export function MusicScreen({
                         cursor: "pointer",
                         display: "flex",
                         justifyContent: "center",
-                        opacity: hiddenForTravel ? 0 : 1,
+                        visibility: hiddenForTravel ? "hidden" : "visible",
                         padding: 0,
                         transformStyle: "preserve-3d",
-                        transition: returningSettled ? `opacity 0s linear ${RETURN_CROSSFADE_DELAY_MS}ms` : undefined,
                       }}
                     >
                       <TrackCube
@@ -606,15 +545,9 @@ export function MusicScreen({
             gap: compact ? "72px" : "64px",
             inset: 0,
             justifyContent: compact ? "center" : "center",
-            opacity: viewMode === "player" || viewMode === "transition" ? 1 : 0,
             padding: compact ? "0 26px 48px" : "80px 64px 108px",
             pointerEvents: viewMode === "player" ? "auto" : "none",
             position: "absolute",
-            transform: `translateY(${viewMode === "player" || viewMode === "transition" || viewMode === "returning" ? "0" : "24px"})`,
-            transition:
-              viewMode === "returning"
-                ? `opacity ${PLAYER_TRANSITION_MS}ms ease-out`
-                : "opacity 360ms ease, transform 620ms cubic-bezier(0.22, 1, 0.36, 1)",
             flexDirection: compact ? "column" : "row",
           }}
         >
@@ -632,26 +565,21 @@ export function MusicScreen({
                 width: playerCubeSize,
               }}
             >
-              {viewMode === "player" && !transitionCube ? (
-                <TrackCube
-                  boxSize={playerCubeSize}
-                  color={activeTrack.accentColor}
-                  isCursor={false}
-                  isSpinning
-                  number={activeTrack.number}
-                  spinOffset={playerSpinOffset}
-                />
-              ) : (
+              {viewMode !== "grid" ? (
                 <div
-                  style={{
-                    borderRadius: "16px",
-                    boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.05)",
-                    height: "100%",
-                    opacity: 0.12,
-                    width: "100%",
-                  }}
-                />
-              )}
+                  ref={movingCubeRef}
+                  style={{ transform: PLAYER_POSE, transformStyle: "preserve-3d", pointerEvents: "none" }}
+                >
+                  <TrackCube
+                    boxSize={playerCubeSize}
+                    color={activeTrack.accentColor}
+                    isCursor={false}
+                    isSpinning
+                    number={activeTrack.number}
+                    spinRef={spinRef}
+                  />
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -659,6 +587,12 @@ export function MusicScreen({
             style={{
               display: "flex",
               flexDirection: "column",
+              transform: `translateY(${viewMode === "player" || viewMode === "transition" || viewMode === "returning" ? "0" : "24px"})`,
+              transition:
+                viewMode === "returning"
+                  ? `opacity ${PLAYER_TRANSITION_MS}ms ease-out`
+                  : "opacity 360ms ease, transform 620ms cubic-bezier(0.22, 1, 0.36, 1)",
+              opacity: viewMode === "player" || viewMode === "transition" ? 1 : 0,
               gap: compact ? "12px" : "22px",
               justifyContent: "center",
             }}
@@ -736,95 +670,9 @@ export function MusicScreen({
 
       {SHOW_THREE_SCENE_HELPER ? <MusicGridDebugPanel columnCount={columnCount} /> : null}
 
-      {transitionCube ? <TransitioningTrackCube track={transitionCube.track} transitionCube={transitionCube} /> : null}
-
       <div aria-live={active ? "polite" : "off"} aria-hidden={!active} style={SR_ONLY_STYLE}>
         {liveRegionMessage}
       </div>
-    </div>
-  );
-}
-
-const RETURN_EASING = `cubic-bezier(0.2, 0.9, 0.2, 1)`;
-const RETURN_CROSSFADE_DELAY_MS = Math.round(PLAYER_TRANSITION_MS * 0.88);
-const RETURN_CROSSFADE_MS = 60;
-
-function TransitioningTrackCube({ track, transitionCube }: { track: MusicTrack; transitionCube: TransitionCubeState }) {
-  const currentRect = transitionCube.settled ? transitionCube.toRect : transitionCube.fromRect;
-  const isReturning = transitionCube.returning === true;
-
-  const fadeOut = isReturning && transitionCube.settled;
-
-  return (
-    <div
-      style={{
-        filter: transitionCube.settled
-          ? "drop-shadow(0 16px 22px rgba(0,0,0,0.18))"
-          : "drop-shadow(0 10px 16px rgba(0,0,0,0.16))",
-        height: currentRect.height,
-        left: currentRect.left,
-        opacity: fadeOut ? 0 : 1,
-        pointerEvents: "none",
-        position: "fixed",
-        top: currentRect.top,
-        transition: `left ${PLAYER_TRANSITION_MS}ms ${RETURN_EASING}, top ${PLAYER_TRANSITION_MS}ms ${RETURN_EASING}, width ${PLAYER_TRANSITION_MS}ms ${RETURN_EASING}, height ${PLAYER_TRANSITION_MS}ms ${RETURN_EASING}, filter 420ms ease${fadeOut ? `, opacity ${RETURN_CROSSFADE_MS}ms ease ${RETURN_CROSSFADE_DELAY_MS}ms` : ""}`,
-        width: currentRect.width,
-        zIndex: 18,
-      }}
-    >
-      {isReturning ? (
-        <div
-          style={{
-            height: "100%",
-            perspective: transitionCube.settled
-              ? (transitionCube.gridPerspective ?? "1600px")
-              : PLAYER_CAMERA.perspective,
-            perspectiveOrigin: transitionCube.settled
-              ? (transitionCube.gridPerspectiveOrigin ?? "50% 36%")
-              : PLAYER_CAMERA.perspectiveOrigin,
-            transition: `perspective ${PLAYER_TRANSITION_MS}ms ${RETURN_EASING}, perspective-origin ${PLAYER_TRANSITION_MS}ms ${RETURN_EASING}`,
-            width: "100%",
-          }}
-        >
-          <div
-            style={{
-              height: "100%",
-              transform: PLAYER_CAMERA.transform,
-              transformStyle: "preserve-3d",
-              width: "100%",
-            }}
-          >
-            <div
-              style={{
-                height: "100%",
-                transform: transitionCube.settled
-                  ? "rotate3d(1, 1, 0.75, 0deg)"
-                  : `rotate3d(1, 1, 0.75, ${transitionCube.returnSpinAngle ?? 0}deg)`,
-                transformStyle: "preserve-3d",
-                transition: `transform ${PLAYER_TRANSITION_MS}ms ${RETURN_EASING}`,
-                width: "100%",
-              }}
-            >
-              <TrackCube
-                boxSize={currentRect.width}
-                color={track.accentColor}
-                isCursor={false}
-                isSpinning={false}
-                number={track.number}
-              />
-            </div>
-          </div>
-        </div>
-      ) : (
-        <TrackCube
-          boxSize={currentRect.width}
-          color={track.accentColor}
-          isCursor={false}
-          isSpinning
-          number={track.number}
-          spinOffset={transitionCube.spinOffset}
-        />
-      )}
     </div>
   );
 }
@@ -913,7 +761,7 @@ const TrackCube = React.memo(function TrackCube({
   isCursor,
   isSpinning,
   number,
-  spinOffset = 0,
+  spinRef,
 }: {
   boxSize: number;
   color: string;
@@ -921,7 +769,7 @@ const TrackCube = React.memo(function TrackCube({
   isCursor: boolean;
   isSpinning: boolean;
   number: number;
-  spinOffset?: number;
+  spinRef?: React.Ref<HTMLDivElement>;
 }) {
   const sizeValue = `${boxSize}px`;
   const halfSize = `calc(${sizeValue} / 2)`;
@@ -934,10 +782,8 @@ const TrackCube = React.memo(function TrackCube({
       style={{
         boxShadow: isCursor ? "0 0 22px 6px rgba(255,255,255,0.5)" : "none",
         height: sizeValue,
-        perspective: isSpinning ? PLAYER_CAMERA.perspective : undefined,
-        perspectiveOrigin: isSpinning ? PLAYER_CAMERA.perspectiveOrigin : undefined,
         position: "relative",
-        transform,
+        transform: isSpinning ? undefined : transform,
         transition: "transform 600ms cubic-bezier(0.33, 1, 0.68, 1), box-shadow 260ms ease",
         transformStyle: "preserve-3d",
         willChange: isCursor || isSpinning ? "transform" : undefined,
@@ -948,15 +794,17 @@ const TrackCube = React.memo(function TrackCube({
         style={{
           height: "100%",
           position: "relative",
-          transform: isSpinning ? PLAYER_CAMERA.transform : undefined,
+
           transformStyle: "preserve-3d",
           width: "100%",
         }}
       >
         <div
+          ref={spinRef}
+          className={isSpinning ? "music-spin" : undefined}
           style={{
             animation: isSpinning ? "music-cube-twist-walk 14s linear infinite" : undefined,
-            animationDelay: isSpinning && spinOffset > 0 ? `${-spinOffset}ms` : undefined,
+
             height: "100%",
             position: "relative",
             transformStyle: "preserve-3d",

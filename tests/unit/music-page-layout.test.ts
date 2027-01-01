@@ -65,7 +65,6 @@ test("music page uses a six-face cube and animates the selected cube into the pl
   assert.match(musicPageSource, /rotateX\(90deg\) translateZ/);
   assert.match(musicPageSource, /rotateX\(-90deg\) translateZ/);
   assert.match(musicPageSource, /playerDockRef/);
-  assert.match(musicPageSource, /position: "fixed"/);
   assert.match(musicPageSource, /music-cube-twist-walk 14s linear infinite/);
   assert.match(musicPageSource, /rotate3d\(1, 1, 0\.75, 360deg\)/);
 });
