@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 
 import { test } from "vite-plus/test";
 
-import { getReturnSpin, getGridPose } from "../../src/lib/music-cube-motion";
+import { getGridPose, getReturnIndex, getReturnSpin } from "../../src/lib/music-cube-motion";
+
+test("Back follows the selected cube during zoom, the active track after a change, and stops only once", () => {
+  const selection = { cursorIndex: 13, transportIndex: 4 };
+  assert.equal(getReturnIndex({ ...selection, viewMode: "transition" }, 0), 13);
+  assert.equal(getReturnIndex({ ...selection, viewMode: "player" }, 12), 12);
+  assert.equal(getReturnIndex({ ...selection, viewMode: "returning" }, 12), null);
+  assert.equal(getReturnIndex({ ...selection, viewMode: "grid" }, 12), null);
+});
 
 test("Back preserves the live spin velocity before easing to the nearest upright face", () => {
   for (const turns of [0.08, 0.49, 0.51, 2.85, 3.999]) {

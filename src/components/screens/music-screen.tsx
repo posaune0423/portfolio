@@ -10,7 +10,7 @@ import { MUSIC_TRACKS } from "@/constants/music";
 import { useYoutubeMusicPlayer } from "@/hooks/use-youtube-music-player";
 import { stopAmbientAudio } from "@/lib/ambient-audio";
 import { useAppStore } from "@/lib/app-store";
-import { getGridPose, getReturnSpin, PLAYER_TRANSITION_MS } from "@/lib/music-cube-motion";
+import { getGridPose, getReturnIndex, getReturnSpin, PLAYER_TRANSITION_MS } from "@/lib/music-cube-motion";
 import { formatElapsedTime, HIDDEN_YOUTUBE_PLAYER_DIMENSION } from "@/lib/youtube";
 
 const GRID_COLUMNS = { desktop: 5, mobile: 4 } as const;
@@ -119,19 +119,15 @@ export function MusicScreen({
   } = useYoutubeMusicPlayer(MUSIC_TRACKS);
   const trackButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const playerDockRef = useRef<HTMLDivElement | null>(null);
-  const gridCameraRef = useRef<HTMLDivElement>(null);
   const movingCubeRef = useRef<HTMLDivElement>(null);
   const spinRef = useRef<HTMLDivElement>(null);
   const interruptedPose = useRef<string | null>(null);
-  const viewModeRef = useRef(viewMode);
+  const travelTime = useRef(0);
+  const returnTurns = useRef(0);
   if (!active && enteredCount !== 0) setEnteredCount(0);
 
-  useLayoutEffect(() => {
-    viewModeRef.current = viewMode;
-  }, [viewMode]);
-
   const activeTrack = MUSIC_TRACKS[activeTrackIndex] ?? MUSIC_TRACKS[0];
-  const currentTrack = viewMode === "grid" ? (MUSIC_TRACKS[cursorIndex] ?? activeTrack) : activeTrack;
+  const currentTrack = viewMode === "player" ? activeTrack : (MUSIC_TRACKS[cursorIndex] ?? activeTrack);
   const liveRegionMessage = useMemo(
     () =>
       createLiveRegionMessage({
@@ -158,23 +154,21 @@ export function MusicScreen({
   }, [enteredCount, active]);
 
   useLayoutEffect(() => {
-    if (viewMode !== "transition" && viewMode !== "returning") return;
+    if (viewMode !== "transition" && viewMode !== "returning") return undefined;
 
     const returning = viewMode === "returning";
     const finish = () => {
+      interruptedPose.current = null;
       setMusicState(returning ? { transportIndex: 4, viewMode: "grid" } : { viewMode: "player" });
     };
     const dock = playerDockRef.current;
-    const camera = gridCameraRef.current;
     const button = trackButtonRefs.current[cursorIndex];
     const cube = movingCubeRef.current;
     const spin = spinRef.current;
     const source = button?.firstElementChild;
     const startPose = interruptedPose.current ?? PLAYER_POSE;
-    interruptedPose.current = null;
     if (
       !dock ||
-      !camera ||
       !button ||
       !cube ||
       !spin ||
@@ -182,13 +176,13 @@ export function MusicScreen({
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       finish();
-      return;
+      return undefined;
     }
 
     // Project the unrotated cell through the grid camera. Its viewport bounds already include foreshortening.
     const local = new DOMMatrixReadOnly(getComputedStyle(source).transform);
     const pose = getGridPose({
-      camera: camera.getBoundingClientRect(),
+      camera: { left: 0, top: gridTop, width, height: gridHeight * gridScale },
       dock: dock.getBoundingClientRect(),
       origin: gridCamera.origin,
       zoom: gridScale,
@@ -211,7 +205,8 @@ export function MusicScreen({
     const rotation = spin.getAnimations()[0];
     let unwind: Animation | undefined;
     if (returning && rotation) {
-      const { angle, firstControl } = getReturnSpin(rotation.effect?.getComputedTiming().progress ?? 0);
+      if (!travelTime.current) returnTurns.current = rotation.effect?.getComputedTiming().progress ?? 0;
+      const { angle, firstControl } = getReturnSpin(returnTurns.current);
       unwind = spin.animate(
         {
           transform: [`rotate3d(1, 1, 0.75, ${angle}deg)`, "rotate3d(1, 1, 0.75, 0deg)"],
@@ -223,35 +218,42 @@ export function MusicScreen({
       { transform: returning ? [startPose, gridPose] : [gridPose, PLAYER_POSE] },
       { ...timing, easing: "cubic-bezier(0.33, 0, 0.22, 1)" },
     );
+    if (travelTime.current) {
+      travel.currentTime = travelTime.current;
+      if (unwind) unwind.currentTime = travelTime.current;
+    }
     travel.onfinish = finish;
     return () => {
+      // Retarget a resized viewport at the same point in the flight.
+      travelTime.current =
+        useAppStore.getState().screenState.music.viewMode === viewMode ? Number(travel.currentTime) : 0;
       travel.onfinish = null;
       travel.cancel();
       unwind?.cancel();
     };
-  }, [cursorIndex, gridCamera, gridHeight, gridLayout, gridScale, gridWidth, setMusicState, viewMode]);
+  }, [cursorIndex, gridCamera, gridHeight, gridLayout, gridScale, gridTop, gridWidth, setMusicState, viewMode, width]);
 
   useEffect(() => {
     function interceptBack(e: Event) {
-      if (!active || viewModeRef.current === "grid") return;
+      const music = useAppStore.getState().screenState.music;
+      if (!active || music.viewMode === "grid") return;
       e.preventDefault();
-      if (viewModeRef.current === "returning") return;
-      if (viewModeRef.current === "transition" && movingCubeRef.current) {
+      const targetIndex = getReturnIndex(music, activeTrackIndex);
+      if (targetIndex === null) return;
+      if (music.viewMode === "transition" && movingCubeRef.current) {
         interruptedPose.current = getComputedStyle(movingCubeRef.current).transform;
       }
       stop();
-      setMusicState({
-        viewMode: "returning",
-        cursorIndex: viewModeRef.current === "transition" ? cursorIndex : activeTrackIndex,
-      });
+      setEnteredCount((count) => Math.max(count, targetIndex + 1));
+      setMusicState({ viewMode: "returning", cursorIndex: targetIndex });
     }
     window.addEventListener("app:navigate", interceptBack);
     return () => window.removeEventListener("app:navigate", interceptBack);
-  }, [active, activeTrackIndex, cursorIndex, setMusicState, stop]);
+  }, [active, activeTrackIndex, setMusicState, stop]);
 
   const handleActivateTrack = useCallback(
     (index: number) => {
-      if (viewModeRef.current !== "grid") return;
+      if (useAppStore.getState().screenState.music.viewMode !== "grid") return;
       playEnter();
       selectTrack(index, true);
       setMusicState({ cursorIndex: index, viewMode: "transition" });
@@ -462,13 +464,12 @@ export function MusicScreen({
                 : "translateX(-50%) translateY(24px)",
             transition:
               viewMode === "returning"
-                ? `opacity ${PLAYER_TRANSITION_MS}ms ease-out`
+                ? `opacity ${PLAYER_TRANSITION_MS}ms ease-out, transform 520ms cubic-bezier(0.22, 1, 0.36, 1)`
                 : "opacity 220ms ease, transform 520ms cubic-bezier(0.22, 1, 0.36, 1)",
             width: "100%",
           }}
         >
           <div
-            ref={gridCameraRef}
             style={{
               display: "flex",
               justifyContent: "center",
@@ -526,6 +527,7 @@ export function MusicScreen({
                         color={track.accentColor}
                         entered={index < enteredCount}
                         isCursor={index === cursorIndex}
+                        showGlow={viewMode === "grid" && index === cursorIndex}
                         isSpinning={false}
                         number={track.number}
                       />
@@ -572,10 +574,10 @@ export function MusicScreen({
                 >
                   <TrackCube
                     boxSize={playerCubeSize}
-                    color={activeTrack.accentColor}
+                    color={currentTrack.accentColor}
                     isCursor={false}
                     isSpinning
-                    number={activeTrack.number}
+                    number={currentTrack.number}
                     spinRef={spinRef}
                   />
                 </div>
@@ -590,7 +592,7 @@ export function MusicScreen({
               transform: `translateY(${viewMode === "player" || viewMode === "transition" || viewMode === "returning" ? "0" : "24px"})`,
               transition:
                 viewMode === "returning"
-                  ? `opacity ${PLAYER_TRANSITION_MS}ms ease-out`
+                  ? `opacity ${PLAYER_TRANSITION_MS}ms ease-out, transform 620ms cubic-bezier(0.22, 1, 0.36, 1)`
                   : "opacity 360ms ease, transform 620ms cubic-bezier(0.22, 1, 0.36, 1)",
               opacity: viewMode === "player" || viewMode === "transition" ? 1 : 0,
               gap: compact ? "12px" : "22px",
@@ -759,6 +761,7 @@ const TrackCube = React.memo(function TrackCube({
   color,
   entered = true,
   isCursor,
+  showGlow = false,
   isSpinning,
   number,
   spinRef,
@@ -767,6 +770,7 @@ const TrackCube = React.memo(function TrackCube({
   color: string;
   entered?: boolean;
   isCursor: boolean;
+  showGlow?: boolean;
   isSpinning: boolean;
   number: number;
   spinRef?: React.Ref<HTMLDivElement>;
@@ -780,7 +784,7 @@ const TrackCube = React.memo(function TrackCube({
   return (
     <div
       style={{
-        boxShadow: isCursor ? "0 0 22px 6px rgba(255,255,255,0.5)" : "none",
+        boxShadow: showGlow ? "0 0 22px 6px rgba(255,255,255,0.5)" : "none",
         height: sizeValue,
         position: "relative",
         transform: isSpinning ? undefined : transform,

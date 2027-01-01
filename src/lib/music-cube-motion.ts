@@ -1,5 +1,12 @@
+import type { MusicScreenState } from "./app-store";
+
 export const PLAYER_TRANSITION_MS = 900;
 const SPIN_PERIOD_MS = 14000;
+
+export function getReturnIndex({ viewMode, cursorIndex }: MusicScreenState, activeTrackIndex: number) {
+  if (viewMode === "transition") return cursorIndex;
+  return viewMode === "player" ? activeTrackIndex : null;
+}
 
 interface GridPoseInput {
   camera: Pick<DOMRect, "left" | "top" | "width" | "height">;
