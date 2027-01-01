@@ -7,7 +7,7 @@ import { MediaControlIcon } from "@/components/shared/media-icons";
 import { SHOW_THREE_SCENE_HELPER, ThreeSceneHelperPanel } from "@/components/shared/three-scene-helper-panel";
 import { useNavigationSound } from "@/components/shared/use-navigation-sound";
 import { useViewport } from "@/components/shared/use-viewport";
-import { MUSIC_TRACKS, PLAYER_TRACKS } from "@/constants/music";
+import { MUSIC_TRACKS } from "@/constants/music";
 import type { MusicTrack } from "@/constants/music";
 import { useYoutubeMusicPlayer } from "@/hooks/use-youtube-music-player";
 import { stopAmbientAudio } from "@/lib/ambient-audio";
@@ -148,8 +148,8 @@ export function MusicScreen({
     seekBy,
     selectTrack,
     stop,
-  } = useYoutubeMusicPlayer(PLAYER_TRACKS);
-  const trackButtonRefs = useRef<Array<HTMLButtonElement | HTMLAnchorElement | null>>([]);
+  } = useYoutubeMusicPlayer(MUSIC_TRACKS);
+  const trackButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const playerDockRef = useRef<HTMLDivElement | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const spinStartTimeRef = useRef(0);
@@ -161,8 +161,12 @@ export function MusicScreen({
     viewModeRef.current = viewMode;
   }, [viewMode]);
 
-  const activeTrack = PLAYER_TRACKS[activeTrackIndex] ?? PLAYER_TRACKS[0];
+  const activeTrack = MUSIC_TRACKS[activeTrackIndex] ?? MUSIC_TRACKS[0];
   const currentTrack = viewMode === "grid" ? (MUSIC_TRACKS[cursorIndex] ?? activeTrack) : activeTrack;
+  const hasAudio = activeTrack.youtubeUrl !== null;
+  const info = locale === "en" && activeTrack.english ? activeTrack.english : activeTrack;
+  const defaultDirection = activeTrackIndex === MUSIC_TRACKS.length - 1 ? 0 : 3;
+  const selectedControl = hasAudio || transportIndex === 0 || transportIndex === 3 ? transportIndex : defaultDirection;
   const liveRegionMessage = useMemo(
     () =>
       createLiveRegionMessage({
@@ -276,7 +280,7 @@ export function MusicScreen({
   const handleActivateTrack = useCallback(
     (selectedTrack: MusicTrack, index: number) => {
       playEnter();
-      selectTrack(PLAYER_TRACKS.indexOf(selectedTrack), true);
+      selectTrack(index, true);
       setMusicState({ cursorIndex: index });
 
       const source = trackButtonRefs.current[index];
@@ -373,23 +377,20 @@ export function MusicScreen({
         pause,
         stop,
       ];
-      const TRANSPORT_COUNT = transportActions.length;
+      const lastControl = hasAudio ? transportActions.length - 1 : 3;
 
       switch (event.key) {
         case "ArrowLeft":
+        case "ArrowRight": {
           event.preventDefault();
-          setMusicState({
-            transportIndex: transportIndex > 0 ? transportIndex - 1 : transportIndex,
-          });
-          if (transportIndex > 0) playSelect();
+          const direction = event.key === "ArrowLeft" ? -1 : 1;
+          const next = selectedControl + direction * (hasAudio ? 1 : 3);
+          if (next >= 0 && next <= lastControl) {
+            setMusicState({ transportIndex: next });
+            playSelect();
+          }
           break;
-        case "ArrowRight":
-          event.preventDefault();
-          setMusicState({
-            transportIndex: transportIndex < TRANSPORT_COUNT - 1 ? transportIndex + 1 : transportIndex,
-          });
-          if (transportIndex < TRANSPORT_COUNT - 1) playSelect();
-          break;
+        }
         case "ArrowUp":
           event.preventDefault();
           prevTrack();
@@ -399,8 +400,9 @@ export function MusicScreen({
           nextTrack();
           break;
         case "Enter":
+          if (event.target instanceof HTMLButtonElement) return;
           event.preventDefault();
-          transportActions[transportIndex]?.();
+          if (!event.repeat) transportActions[selectedControl]?.();
           break;
       }
     }
@@ -421,7 +423,8 @@ export function MusicScreen({
     seekBy,
     setMusicState,
     stop,
-    transportIndex,
+    selectedControl,
+    hasAudio,
     viewMode,
     active,
   ]);
@@ -555,65 +558,40 @@ export function MusicScreen({
                     isTravelTarget && transitionCube?.returning === true && transitionCube?.settled;
                   const hiddenForTravel = isTravelTarget && !returningSettled;
 
-                  const controls = {
-                    style: {
-                      alignItems: "center",
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      display: "flex",
-                      justifyContent: "center",
-                      opacity: hiddenForTravel ? 0 : 1,
-                      padding: 0,
-                      transformStyle: "preserve-3d",
-                      transition: returningSettled ? `opacity 0s linear ${RETURN_CROSSFADE_DELAY_MS}ms` : undefined,
-                    } satisfies React.CSSProperties,
-                    ref: (node: HTMLButtonElement | HTMLAnchorElement | null) => {
-                      trackButtonRefs.current[index] = node;
-                    },
-                    onFocus: () => setMusicState({ cursorIndex: index }),
-                    onPointerMove: (event: React.PointerEvent) => {
-                      if (event.pointerType === "mouse" && cursorIndex !== index) setMusicState({ cursorIndex: index });
-                    },
-                  };
-                  const cube = (
-                    <TrackCube
-                      boxSize={gridLayout.boxSize}
-                      color={track.accentColor}
-                      entered={index < enteredCount}
-                      isCursor={index === cursorIndex}
-                      isSpinning={false}
-                      number={track.number}
-                    />
-                  );
-                  if ("href" in track) {
-                    const info = locale === "en" && track.english ? track.english : track;
-                    const label = `Track ${track.number} · ${info.title} · ${info.artist} · ${t("music.openYoutube")}`;
-                    return (
-                      <a
-                        key={track.id}
-                        {...controls}
-                        href={track.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => {
-                          playEnter();
-                          setMusicState({ cursorIndex: index });
-                        }}
-                        aria-label={label}
-                      >
-                        {cube}
-                      </a>
-                    );
-                  }
                   return (
                     <button
                       key={track.id}
-                      {...controls}
+                      ref={(node) => {
+                        trackButtonRefs.current[index] = node;
+                      }}
                       type="button"
+                      onFocus={() => setMusicState({ cursorIndex: index })}
+                      onPointerMove={(event) => {
+                        if (event.pointerType === "mouse" && cursorIndex !== index)
+                          setMusicState({ cursorIndex: index });
+                      }}
                       onClick={() => handleActivateTrack(track, index)}
+                      style={{
+                        alignItems: "center",
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        display: "flex",
+                        justifyContent: "center",
+                        opacity: hiddenForTravel ? 0 : 1,
+                        padding: 0,
+                        transformStyle: "preserve-3d",
+                        transition: returningSettled ? `opacity 0s linear ${RETURN_CROSSFADE_DELAY_MS}ms` : undefined,
+                      }}
                     >
-                      {cube}
+                      <TrackCube
+                        boxSize={gridLayout.boxSize}
+                        color={track.accentColor}
+                        entered={index < enteredCount}
+                        isCursor={index === cursorIndex}
+                        isSpinning={false}
+                        number={track.number}
+                      />
                     </button>
                   );
                 })}
@@ -702,50 +680,74 @@ export function MusicScreen({
               Track {currentTrack.number}
             </div>
 
-            <div
-              className="ps2-text"
-              style={{
-                color: "#F6F8FB",
-                fontSize: compact ? "clamp(28px, 6.8vw, 42px)" : "clamp(36px, 3.4vw, 56px)",
-                fontWeight: 700,
-                letterSpacing: "0.02em",
-                lineHeight: 1.1,
-                transformOrigin: "left center",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {formatElapsedTime(currentSeconds)}
-            </div>
+            {hasAudio ? (
+              <div
+                className="ps2-text"
+                style={{
+                  color: "#F6F8FB",
+                  fontSize: compact ? "clamp(28px, 6.8vw, 42px)" : "clamp(36px, 3.4vw, 56px)",
+                  fontWeight: 700,
+                  letterSpacing: "0.02em",
+                  lineHeight: 1.1,
+                  transformOrigin: "left center",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {formatElapsedTime(currentSeconds)}
+              </div>
+            ) : (
+              <div
+                className="ps2-text"
+                style={{
+                  maxWidth: compact ? "min(80vw, 320px)" : "min(48vw, 500px)",
+                  transform: "none",
+                  fontSize: compact ? 18 : 22,
+                  lineHeight: 1.35,
+                  fontWeight: 700,
+                }}
+              >
+                <div>{info.title}</div>
+                <div style={{ fontSize: "0.88em", color: "#C9D6E7" }}>{info.artist}</div>
+                <div style={{ fontSize: "0.88em", marginTop: 8, color: "#F3D891" }}>{t("music.noAudio")}</div>
+              </div>
+            )}
 
             <div style={{ alignItems: "center", display: "flex", gap: compact ? "8px" : "12px" }}>
-              <TransportButton aria-label="Previous track" isCursor={transportIndex === 0} onClick={prevTrack}>
-                <MediaControlIcon active={transportIndex === 0} name="previous" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Previous track" isCursor={selectedControl === 0} onClick={prevTrack}>
+                <MediaControlIcon active={selectedControl === 0} name="previous" size={compact ? 22 : 28} />
               </TransportButton>
               <TransportButton
                 aria-label="Seek backward 10 seconds"
-                isCursor={transportIndex === 1}
+                disabled={!hasAudio}
+                isCursor={selectedControl === 1}
                 onClick={() => seekBy(-10)}
               >
-                <MediaControlIcon active={transportIndex === 1} name="seekBack" size={compact ? 22 : 28} />
+                <MediaControlIcon active={selectedControl === 1} name="seekBack" size={compact ? 22 : 28} />
               </TransportButton>
               <TransportButton
                 aria-label="Seek forward 10 seconds"
-                isCursor={transportIndex === 2}
+                disabled={!hasAudio}
+                isCursor={selectedControl === 2}
                 onClick={() => seekBy(10)}
               >
-                <MediaControlIcon active={transportIndex === 2} name="seekForward" size={compact ? 22 : 28} />
+                <MediaControlIcon active={selectedControl === 2} name="seekForward" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton aria-label="Next track" isCursor={transportIndex === 3} onClick={nextTrack}>
-                <MediaControlIcon active={transportIndex === 3} name="next" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Next track" isCursor={selectedControl === 3} onClick={nextTrack}>
+                <MediaControlIcon active={selectedControl === 3} name="next" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton aria-label="Play" isCursor={transportIndex === 4} onClick={errorMessage ? retry : play}>
-                <MediaControlIcon active={transportIndex === 4} name="play" size={compact ? 22 : 28} />
+              <TransportButton
+                aria-label="Play"
+                disabled={!hasAudio}
+                isCursor={selectedControl === 4}
+                onClick={errorMessage ? retry : play}
+              >
+                <MediaControlIcon active={selectedControl === 4} name="play" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton aria-label="Pause" isCursor={transportIndex === 5} onClick={pause}>
-                <MediaControlIcon active={transportIndex === 5} name="pause" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Pause" disabled={!hasAudio} isCursor={selectedControl === 5} onClick={pause}>
+                <MediaControlIcon active={selectedControl === 5} name="pause" size={compact ? 22 : 28} />
               </TransportButton>
-              <TransportButton aria-label="Stop" isCursor={transportIndex === 6} onClick={stop}>
-                <MediaControlIcon active={transportIndex === 6} name="stop" size={compact ? 22 : 28} />
+              <TransportButton aria-label="Stop" disabled={!hasAudio} isCursor={selectedControl === 6} onClick={stop}>
+                <MediaControlIcon active={selectedControl === 6} name="stop" size={compact ? 22 : 28} />
               </TransportButton>
             </div>
           </div>
@@ -757,7 +759,9 @@ export function MusicScreen({
       {transitionCube ? <TransitioningTrackCube track={transitionCube.track} transitionCube={transitionCube} /> : null}
 
       <div aria-live={active ? "polite" : "off"} aria-hidden={!active} style={SR_ONLY_STYLE}>
-        {liveRegionMessage}
+        {!hasAudio && viewMode === "player"
+          ? `${info.title} · ${info.artist} · ${t("music.noAudio")}`
+          : liveRegionMessage}
       </div>
     </div>
   );
@@ -891,11 +895,13 @@ function MusicGridDebugPanel({ columnCount }: { columnCount: number }) {
 function TransportButton({
   "aria-label": ariaLabel,
   children,
+  disabled = false,
   isCursor = false,
   onClick,
 }: {
   "aria-label": string;
   children: React.ReactNode;
+  disabled?: boolean;
   isCursor?: boolean;
   onClick: () => void;
 }) {
@@ -903,13 +909,15 @@ function TransportButton({
     <button
       type="button"
       aria-label={ariaLabel}
+      disabled={disabled}
       onClick={onClick}
       style={{
         alignItems: "center",
         background: "transparent",
         border: "none",
         borderRadius: "6px",
-        cursor: "pointer",
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.32 : 1,
         display: "inline-flex",
         filter: isCursor ? "drop-shadow(0 0 8px rgba(255,255,255,0.9))" : "none",
         justifyContent: "center",

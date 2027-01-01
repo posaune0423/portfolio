@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { getTrackIndex } from "@/constants/music";
 import type { MusicTrack } from "@/constants/music";
 import { getSoundEnabled, initializeSoundEnabled } from "@/lib/sound-settings";
 import { getYoutubeErrorMessage, HIDDEN_YOUTUBE_PLAYER_DIMENSION, parseYoutubeTrackSource } from "@/lib/youtube";
@@ -167,10 +168,6 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
   );
 
   useEffect(() => {
-    activeTrackIndexRef.current = activeTrackIndex;
-  }, [activeTrackIndex]);
-
-  useEffect(() => {
     tracksRef.current = tracks;
   }, [tracks]);
 
@@ -193,7 +190,7 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
   const syncProgress = useCallback(() => {
     const player = playerRef.current;
     const active = activeTrack;
-    if (!player || !active) return;
+    if (!player || !active?.youtubeUrl) return;
 
     try {
       const parsedTrack = parseYoutubeTrackSource(active.youtubeUrl);
@@ -215,9 +212,19 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
       if (!nextTrack) return;
 
       initializeSoundEnabled();
+      activeTrackIndexRef.current = nextIndex;
+      pendingSelectionRef.current = null;
       setActiveTrackIndex(nextIndex);
       publishProgress(0, 0);
       setErrorMessage(null);
+
+      if (!nextTrack.youtubeUrl) {
+        suppressEndedRef.current = true;
+        setNoticeMessage(null);
+        setPlayerState("idle");
+        if (isReadyRef.current) playerRef.current?.stopVideo();
+        return;
+      }
 
       if (!getSoundEnabled()) {
         setNoticeMessage("Sound is off. Turn it on in System Configuration to play music.");
@@ -266,7 +273,8 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
       fallbackError: string,
     ) => {
       const player = playerRef.current;
-      if (!player || !activeTrack) {
+      if (!activeTrack?.youtubeUrl) return;
+      if (!player) {
         setNoticeMessage("Select a track to start playback.");
         return;
       }
@@ -338,8 +346,8 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
   );
 
   const prevTrack = useCallback(() => {
-    const nextIndex = clampTrackIndex(activeTrackIndex - 1, tracks);
-    if (nextIndex === activeTrackIndex) {
+    const nextIndex = getTrackIndex(tracks, activeTrackIndex, "previous");
+    if (nextIndex === undefined) {
       setNoticeMessage("Already on the first track.");
       return;
     }
@@ -348,8 +356,8 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
   }, [activeTrackIndex, applyTrackSelection, tracks]);
 
   const nextTrack = useCallback(() => {
-    const nextIndex = clampTrackIndex(activeTrackIndex + 1, tracks);
-    if (nextIndex === activeTrackIndex) {
+    const nextIndex = getTrackIndex(tracks, activeTrackIndex, "next");
+    if (nextIndex === undefined) {
       setNoticeMessage("Already on the last track.");
       return;
     }
@@ -375,6 +383,7 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
         playerRef.current = new YT.Player(playerHostRef.current, {
           events: {
             onError: (event) => {
+              if (!tracksRef.current[activeTrackIndexRef.current]?.youtubeUrl) return;
               setErrorMessage(getYoutubeErrorMessage(event.data));
               setNoticeMessage(null);
               setPlayerState("error");
@@ -392,11 +401,12 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
               }
             },
             onStateChange: (event) => {
+              if (!tracksRef.current[activeTrackIndexRef.current]?.youtubeUrl) return;
               switch (event.data) {
                 case -1:
                   setPlayerState("loading");
                   break;
-                case 0:
+                case 0: {
                   if (suppressEndedRef.current) {
                     suppressEndedRef.current = false;
                     setPlayerState("idle");
@@ -404,18 +414,16 @@ export function useYoutubeMusicPlayer(tracks: readonly MusicTrack[]) {
                     break;
                   }
 
-                  if (activeTrackIndexRef.current < tracksRef.current.length - 1) {
-                    const upcomingTrack = tracksRef.current[activeTrackIndexRef.current + 1];
-                    if (upcomingTrack) {
-                      setNoticeMessage(`Advancing to Track ${upcomingTrack.number}...`);
-                      applyTrackSelectionRef.current(activeTrackIndexRef.current + 1, true);
-                      break;
-                    }
+                  const nextIndex = getTrackIndex(tracksRef.current, activeTrackIndexRef.current, "autoplay");
+                  if (nextIndex !== undefined) {
+                    applyTrackSelectionRef.current(nextIndex, true);
+                    break;
                   }
 
                   setPlayerState("ended");
                   setNoticeMessage("Track finished.");
                   break;
+                }
                 case 1:
                   setPlayerState("playing");
                   setNoticeMessage(null);

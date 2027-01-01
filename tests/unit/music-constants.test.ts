@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vite-plus/test";
 
-import { MUSIC_TRACKS, PLAYER_TRACKS } from "../../src/constants/music";
+import { MUSIC_TRACKS } from "../../src/constants/music";
 import { formatElapsedTime, getYoutubeErrorMessage, parseYoutubeTrackSource } from "../../src/lib/youtube";
 
 test("the grid preserves the original positions and continues the track numbering", () => {
@@ -31,9 +31,17 @@ test("the grid preserves the original positions and continues the track numberin
   );
 });
 
-test("the player skips outbound links and keeps the original grid positions for returning", () => {
-  const queue = PLAYER_TRACKS.map((track) => MUSIC_TRACKS.indexOf(track) + 1);
-  assert.deepEqual(queue, [1, 3, 4, 5, 6, 7, 8, 9, 10]);
+test("missing recordings keep the requested performance references out of playback", () => {
+  assert.deepEqual(
+    MUSIC_TRACKS.filter((track) => track.youtubeUrl === null).map((track) => [track.number, track.referenceVideoId]),
+    [
+      [2, "tNUn4TyvdY0"],
+      [11, "iKMHCmDdJ2U"],
+      [12, "YbHmWUBS8N0"],
+      [13, "NduWMqDuRmU"],
+      [14, "KkPMS3XhDqE"],
+    ],
+  );
 });
 
 test("music constants keep artist metadata free of markdown artifacts", () => {
@@ -42,19 +50,20 @@ test("music constants keep artist metadata free of markdown artifacts", () => {
 });
 
 test("youtube parser extracts the video id and requested start times from authored track URLs", () => {
-  assert.deepEqual(parseYoutubeTrackSource(PLAYER_TRACKS[0].youtubeUrl), {
+  const playable = MUSIC_TRACKS.filter((track) => track.youtubeUrl !== null);
+  assert.deepEqual(parseYoutubeTrackSource(playable[0].youtubeUrl), {
     startSeconds: 0,
     videoId: "TK1Ij_-mank",
   });
-  assert.deepEqual(parseYoutubeTrackSource(PLAYER_TRACKS[3].youtubeUrl), {
+  assert.deepEqual(parseYoutubeTrackSource(playable[3].youtubeUrl), {
     startSeconds: 0,
     videoId: "O_Om4naEK-Y",
   });
-  assert.deepEqual(parseYoutubeTrackSource(PLAYER_TRACKS[4].youtubeUrl), {
+  assert.deepEqual(parseYoutubeTrackSource(playable[4].youtubeUrl), {
     startSeconds: 0,
     videoId: "OHtIKIs2u-I",
   });
-  assert.deepEqual(parseYoutubeTrackSource(PLAYER_TRACKS[6].youtubeUrl), {
+  assert.deepEqual(parseYoutubeTrackSource(playable[6].youtubeUrl), {
     startSeconds: 0,
     videoId: "x07HqlAufR4",
   });

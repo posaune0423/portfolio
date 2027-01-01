@@ -3,15 +3,22 @@ import { readFileSync } from "node:fs";
 
 import { test } from "vite-plus/test";
 
+import { MUSIC_TRACKS, getTrackIndex } from "../../src/constants/music";
+
 const hookSource = readFileSync(new URL("../../src/hooks/use-youtube-music-player.ts", import.meta.url), "utf8");
 
-test("youtube music player auto-advances to the next authored track when playback ends", () => {
-  assert.match(hookSource, /activeTrackIndexRef/);
-  assert.match(hookSource, /tracksRef/);
-  assert.match(hookSource, /applyTrackSelectionRef/);
-  assert.match(hookSource, /case 0:/);
-  assert.match(hookSource, /applyTrackSelectionRef\.current\(activeTrackIndexRef\.current \+ 1, true\)/);
-  assert.match(hookSource, /Advancing to Track/);
+test("manual track changes include every selection, even when audio is unavailable", () => {
+  for (let index = 0; index < MUSIC_TRACKS.length; index++) {
+    assert.equal(getTrackIndex(MUSIC_TRACKS, index, "next"), index === 13 ? undefined : index + 1);
+    assert.equal(getTrackIndex(MUSIC_TRACKS, index, "previous"), index === 0 ? undefined : index - 1);
+  }
+});
+
+test("autoplay skips missing recordings and finishes after the last playable track", () => {
+  assert.equal(getTrackIndex(MUSIC_TRACKS, 0, "autoplay"), 2);
+  assert.equal(getTrackIndex(MUSIC_TRACKS, 2, "autoplay"), 3);
+  assert.equal(getTrackIndex(MUSIC_TRACKS, 9, "autoplay"), undefined);
+  assert.equal(getTrackIndex(MUSIC_TRACKS, 13, "autoplay"), undefined);
 });
 
 test("youtube music player suppresses auto-advance when stop is requested explicitly", () => {
